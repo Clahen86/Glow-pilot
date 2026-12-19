@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.7.1 – 2026-12-19
+- The room card: long mood names ("Christmas", "Automatic") no longer break in the middle of the word
+- README with pictures of the cards
+
 ## 0.7.0 – 2026-12-19
 - New mood "Automatic": brightness and colour follow the light outside (the room's light sensor, else the sun and the clouds) and keep following while it's chosen; at night it becomes the night light
 - The night light's colour can be chosen: amber (default - gentlest while you can still see your way), red or warm white. Lights without colours get their warmest white

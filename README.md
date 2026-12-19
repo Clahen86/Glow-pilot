@@ -4,11 +4,13 @@
 
 Lighting that just works – with no setup. Glow Pilot looks at your Home Assistant areas, finds the lights and motion sensors in each room and lights the room the way it should be for the time of day. No cloud, no AI, no settings to fill in.
 
+![A room: on/off, brightness, warmth and its moods](images/card-room.png)
+
 ## What it does
 
 - **Finds everything by itself**: lights (and what they can do), motion and presence sensors, light sensors and TVs in every area. Lights without an area are listed but left alone.
 - **Knows the room type** from the area name (English, Danish, German, Swedish, Norwegian and Dutch): hallway, bathroom, living room, kitchen, bedroom, kids room or other.
-- **Motion on, empty off**: lights come on with brightness and colour temperature for the time of day – bright and neutral by day, warm in the evening and a warm 10 % night light between 23:00 and 06:00. They go off when every sensor in the room has been clear for a while (hallway 2 min, bathroom 10, kitchen 10, living room 20, bedroom 5, other 10). A sensor that is unavailable never counts as clear.
+- **Motion on, empty off**: lights come on with brightness and colour temperature for the time of day – bright and neutral by day, warm in the evening and a soft 10 % night light between 23:00 and 06:00 – amber on colour bulbs by default (red or warm white if you like, set in the panel), the warmest white on the rest. On a grey day, rooms without a light sensor get a little brighter and cooler light while the sun is up. They go off when every sensor in the room has been clear for a while (hallway 2 min, bathroom 10, kitchen 10, living room 20, bedroom 5, other 10). A sensor that is unavailable never counts as clear.
 - **Only when it's dark**: if the room has a light sensor, lights only come on below the threshold, and the darker the room, the brighter the light. Brightness stays put while the lights are on; only the colour temperature slowly follows the clock. Glow Pilot learns how much its lamps add to the sensor and switches its own lights off when daylight alone has been enough for 10 minutes.
 - **Living rooms by hand**: motion doesn't switch the lights on in a living room unless one of your automations already did, and then only the lights that automation switches on; lights that are on still go off when the room is empty.
 - **No power, no fuss**: lights that are unavailable (switched off at the wall) are skipped.
@@ -22,7 +24,9 @@ Every room starts in shadow mode: Glow Pilot decides and shows what it would do,
 
 ## Moods
 
-Every room gets six moods: **Cosy**, **Film**, **Dinner**, **Christmas**, **Bright** and **Night**. Each light gets what it can show: a plug just switches on, a dimmable bulb gets the brightness, a white-tunable bulb also the colour temperature (within its own range) and a colour bulb the mood's colours – Film puts dim blue and purple accents on colour lights and a warm low light everywhere else, Christmas alternates red, green and warm across the colour lights.
+![Moods in one row on a compact card](images/card-compact.png)
+
+Every room gets seven moods: **Cosy**, **Film**, **Dinner**, **Christmas**, **Bright**, **Night** and **Automatic**. Automatic lets the light outside decide: the room's light sensor, else the sun and the clouds set the brightness and colour, it keeps following gently while it's chosen, and at night it turns into the night light. Each light gets what it can show: a plug just switches on, a dimmable bulb gets the brightness, a white-tunable bulb also the colour temperature (within its own range) and a colour bulb the mood's colours – Film puts dim blue and purple accents on colour lights and a warm low light everywhere else, Christmas alternates red, green and warm across the colour lights.
 
 Like how a room looks? Save it as your own mood (on the card, or with `glow_pilot.save_mood`) and bring it back any time.
 
@@ -83,6 +87,8 @@ Admins get a **Glow Pilot** panel in the sidebar – phone first, two columns on
 
 ## Dashboard cards
 
+![Every room at a glance: its mood and a switch](images/card-overview.png)
+
 The cards are added by themselves – no resource to set up. Find them in the card picker as *Glow Pilot room* and *Glow Pilot rooms*.
 
 ```yaml
@@ -108,6 +114,7 @@ The room card shows on/off, brightness and warmth sliders, the mood buttons and 
 - `glow_pilot.set_bedtime` – `area_id`, `enabled` and/or `start` (e.g. `22:00`): switches the learned good-night fade off or on or moves it (it keeps its length); an empty `start` goes back to the learned time
 - `glow_pilot.set_room_type` – `area_id` and `type` (`hallway`, `bathroom`, `living`, `kitchen`, `bedroom`, `kids`, `other` or `auto`)
 - `glow_pilot.set_night` – `start` and `end`, with `area_id` for one room or without for the whole house; leave out both to go back to what was learned
+- `glow_pilot.set_night_colour` – `colour`: `amber` (default), `red` or `warm` – the night light on bulbs that can show colours
 - `glow_pilot.set_room_values` – `area_id` plus any of `timeout_min`, `max_pct`, `day_pct`, `night_pct`, `min_pct` (lowest brightness outside the night), `lux_below`, `warn` (dim before off), `humidity_hold_above` (`0` or `off`: no hold) and `auto_on_lights`: your own values for the room, ahead of what was learned and the defaults. A value of `null` goes back to learned or default
 - `glow_pilot.reset_room_values` – `area_id`: forgets all your own values for the room
 

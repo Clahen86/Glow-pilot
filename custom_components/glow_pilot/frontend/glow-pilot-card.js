@@ -271,9 +271,10 @@ const CARD_CSS = `${BASE_CSS}
   .mood .mi ha-icon { --mdc-icon-size: 34px; }
   .mood .ml {
     font-size: 14px; font-weight: 500; line-height: 1.2; max-width: 100%; padding: 0 4px; box-sizing: border-box; color: var(--gp-text);
-    text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    text-align: center; overflow-wrap: normal; word-break: normal; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     text-shadow: 0 1px 3px rgba(0,0,0,.45);
   }
+  .mood .ml.long { font-size: 12px; letter-spacing: -.2px; padding: 0 2px; }
   .mood.active {
     border: 2px solid var(--gp-gold);
     box-shadow: 0 0 18px rgba(255, 190, 60, .55), inset 0 0 18px rgba(255, 200, 90, .28), inset 0 1px 0 rgba(255,255,255,.2);
@@ -512,7 +513,7 @@ class GlowPilotCard extends GlowBase {
       ? `<button class="del" data-del="${esc(m.key)}" aria-label="${esc(tr(this._hass).del)}"><ha-icon icon="mdi:close"></ha-icon></button>` : "";
     return `<div class="mood ${active ? "active" : ""}" role="button" tabindex="0" aria-pressed="${active ? "true" : "false"}" data-mood="${esc(m.key)}"
       style="--t1:${esc(look.t1)};--t2:${esc(look.t2)};--ic:${esc(look.ic)}">
-      <span class="mi"><ha-icon icon="${esc(look.icon)}"></ha-icon></span><span class="ml">${esc(m.name)}</span>${del}</div>`;
+      <span class="mi"><ha-icon icon="${esc(look.icon)}"></ha-icon></span><span class="ml ${Math.max(...String(m.name).split(/\s+/).map((w) => w.length)) > 8 ? "long" : ""}">${esc(m.name)}</span>${del}</div>`;
   }
 
   /** Don't redraw under a finger or while typing. */
