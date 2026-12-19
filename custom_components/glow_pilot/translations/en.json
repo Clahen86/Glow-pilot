@@ -1,0 +1,277 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Glow Pilot",
+        "description": "Glow Pilot finds lights, motion and light sensors in every area by itself. Every room starts in shadow mode: it shows what it would do without touching the lights."
+      }
+    },
+    "abort": {
+      "already_configured": "Glow Pilot is already set up.",
+      "single_instance_allowed": "Glow Pilot is already set up."
+    }
+  },
+  "entity": {
+    "switch": {
+      "control": {
+        "name": "{area}"
+      },
+      "signals": {
+        "name": "{area} signals"
+      },
+      "buttons": {
+        "name": "{area} buttons"
+      },
+      "smoke_light": {
+        "name": "Smoke alarm light"
+      },
+      "away_lights": {
+        "name": "Away lights"
+      }
+    },
+    "sensor": {
+      "decision": {
+        "name": "{area} last decision",
+        "state": {
+          "turn_on": "Turn on",
+          "turn_off": "Turn off",
+          "skip": "Nothing",
+          "hold": "Manual hold",
+          "signal": "Signal",
+          "button": "Button",
+          "alarm": "Smoke alarm"
+        }
+      },
+      "status": {
+        "name": "Status"
+      },
+      "import": {
+        "name": "Import"
+      }
+    },
+    "select": {
+      "mood": {
+        "name": "{area} mood",
+        "state": {
+          "none": "–",
+          "cosy": "Cosy",
+          "film": "Film",
+          "dinner": "Dinner",
+          "christmas": "Christmas",
+          "bright": "Bright",
+          "night": "Night"
+        }
+      }
+    }
+  },
+  "services": {
+    "set_mood": {
+      "name": "Set mood",
+      "description": "Gives a room a mood: built-in (cosy, film, dinner, christmas, bright, night) or one you saved. Works in shadow mode too, because you asked for it.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "mood": {
+          "name": "Mood",
+          "description": "Key or name of the mood, e.g. cosy, Hygge or a mood you saved."
+        }
+      }
+    },
+    "save_mood": {
+      "name": "Save mood",
+      "description": "Saves how the room's lights look right now as your own mood.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "name": {
+          "name": "Name",
+          "description": "What to call the mood."
+        }
+      }
+    },
+    "delete_mood": {
+      "name": "Delete mood",
+      "description": "Deletes one of your own moods.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "mood": {
+          "name": "Mood",
+          "description": "Name of your own mood."
+        }
+      }
+    },
+    "set_signal_lamp": {
+      "name": "Set signal lamp",
+      "description": "Picks the lamp that shows the electricity price and finished machines in a room. Leave the light empty to let Glow Pilot pick again.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "entity_id": {
+          "name": "Lamp",
+          "description": "A colour light in the room."
+        }
+      }
+    },
+    "set_room_type": {
+      "name": "Set room type",
+      "description": "Overrides the room type Glow Pilot found (bedrooms and kids rooms get no automatic light at night). Use auto to go back to what it found.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "type": {
+          "name": "Type",
+          "description": "hallway, bathroom, living, kitchen, bedroom, kids, other or auto."
+        }
+      }
+    },
+    "set_night": {
+      "name": "Set night",
+      "description": "Sets the night window (default 23:00–06:00) for one room, or for the whole house when you leave out the area. Leave out start and end to go back to what was learned.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room; leave out for the whole house."
+        },
+        "start": {
+          "name": "Start",
+          "description": "When the night starts."
+        },
+        "end": {
+          "name": "End",
+          "description": "When the night ends."
+        }
+      }
+    },
+    "set_wakeup": {
+      "name": "Set wake-up light",
+      "description": "A 20-minute sunrise in the room that reaches normal light at the time you pick. Leave out the time to switch it off.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "time": {
+          "name": "Time",
+          "description": "When the light should be fully up."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Which days (mon … sun); all when left out."
+        }
+      }
+    },
+    "set_bedtime": {
+      "name": "Set good-night fade",
+      "description": "Switches the good-night fade Glow Pilot learned from your own routine off or on, or moves it to another time (it keeps its length). An empty start goes back to the learned time.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "enabled": {
+          "name": "On",
+          "description": "Off stops the fade in this room."
+        },
+        "start": {
+          "name": "Start",
+          "description": "When the dimming starts."
+        }
+      }
+    },
+    "rename_mood": {
+      "name": "Rename mood",
+      "description": "Gives one of your own moods another name.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "mood": {
+          "name": "Mood",
+          "description": "The mood's name now."
+        },
+        "name": {
+          "name": "New name",
+          "description": "What to call it."
+        }
+      }
+    },
+    "set_room_values": {
+      "name": "Set room values",
+      "description": "Your own values for a room. They win over what Glow Pilot learned from your automations and its defaults. Send a value as null to go back to the learned value (or the default).",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "timeout_min": {
+          "name": "Off after",
+          "description": "Minutes without motion before the lights go off."
+        },
+        "max_pct": {
+          "name": "Max brightness",
+          "description": "The brightest motion switches on (day)."
+        },
+        "day_pct": {
+          "name": "Day brightness",
+          "description": "Brightness in the day (else it follows the sun or the lux sensor)."
+        },
+        "night_pct": {
+          "name": "Night light",
+          "description": "Brightness at night."
+        },
+        "min_pct": {
+          "name": "Lowest brightness",
+          "description": "The dimmest a lit room gets outside the night (just under the lux threshold or at dusk)."
+        },
+        "lux_below": {
+          "name": "Only below",
+          "description": "Motion only switches on below this many lux."
+        },
+        "warn": {
+          "name": "Dim before off",
+          "description": "Dim for 10 seconds before the lights go off."
+        },
+        "humidity_hold_above": {
+          "name": "Stay on at humidity",
+          "description": "Lights stay on while the humidity is at or above this (0 = off)."
+        },
+        "auto_on_lights": {
+          "name": "Motion switches on",
+          "description": "The lights motion switches on. Empty: motion only keeps lights on."
+        }
+      }
+    },
+    "reset_room_values": {
+      "name": "Reset room values",
+      "description": "Forgets all your own values for a room: back to what was learned and the defaults.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        }
+      }
+    },
+    "set_night_colour": {
+      "name": "Night light colour",
+      "description": "The night light's colour on lights that can show one.",
+      "fields": {
+        "colour": {
+          "name": "Colour",
+          "description": "amber, red or warm"
+        }
+      }
+    }
+  }
+}

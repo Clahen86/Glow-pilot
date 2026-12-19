@@ -1,0 +1,277 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Glow Pilot",
+        "description": "Glow Pilot finder selv lys, bevægelses- og lyssensorer i hvert område. Alle rum starter i skyggetilstand: den viser, hvad den ville gøre, uden at røre lyset."
+      }
+    },
+    "abort": {
+      "already_configured": "Glow Pilot er allerede sat op.",
+      "single_instance_allowed": "Glow Pilot er allerede sat op."
+    }
+  },
+  "entity": {
+    "switch": {
+      "control": {
+        "name": "{area}"
+      },
+      "signals": {
+        "name": "{area} signaler"
+      },
+      "buttons": {
+        "name": "{area} knapper"
+      },
+      "smoke_light": {
+        "name": "Røgalarm-lys"
+      },
+      "away_lights": {
+        "name": "Lys når ingen er hjemme"
+      }
+    },
+    "sensor": {
+      "decision": {
+        "name": "{area} seneste beslutning",
+        "state": {
+          "turn_on": "Tænd",
+          "turn_off": "Sluk",
+          "skip": "Intet",
+          "hold": "Manuel pause",
+          "signal": "Signal",
+          "button": "Knap",
+          "alarm": "Røgalarm"
+        }
+      },
+      "status": {
+        "name": "Status"
+      },
+      "import": {
+        "name": "Import"
+      }
+    },
+    "select": {
+      "mood": {
+        "name": "{area} stemning",
+        "state": {
+          "none": "–",
+          "cosy": "Hygge",
+          "film": "Film",
+          "dinner": "Middag",
+          "christmas": "Jul",
+          "bright": "Klar",
+          "night": "Nat"
+        }
+      }
+    }
+  },
+  "services": {
+    "set_mood": {
+      "name": "Sæt stemning",
+      "description": "Giver et rum en stemning: indbygget (hygge, film, middag, jul, klar, nat) eller en, du har gemt. Virker også i skyggetilstand, fordi du selv beder om det.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "mood": {
+          "name": "Stemning",
+          "description": "Nøgle eller navn på stemningen, fx cosy, Hygge eller en, du har gemt."
+        }
+      }
+    },
+    "save_mood": {
+      "name": "Gem stemning",
+      "description": "Gemmer, hvordan rummets lys ser ud lige nu, som din egen stemning.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "name": {
+          "name": "Navn",
+          "description": "Hvad stemningen skal hedde."
+        }
+      }
+    },
+    "delete_mood": {
+      "name": "Slet stemning",
+      "description": "Sletter en af dine egne stemninger.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "mood": {
+          "name": "Stemning",
+          "description": "Navnet på din egen stemning."
+        }
+      }
+    },
+    "set_signal_lamp": {
+      "name": "Vælg signallampe",
+      "description": "Vælger lampen, der viser elprisen og færdige maskiner i et rum. Lad lampen stå tom, så vælger Glow Pilot selv igen.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "entity_id": {
+          "name": "Lampe",
+          "description": "En farvelampe i rummet."
+        }
+      }
+    },
+    "set_room_type": {
+      "name": "Sæt rumtype",
+      "description": "Overskriver den rumtype, Glow Pilot fandt (soveværelser og børneværelser får intet automatisk lys om natten). Brug auto for at gå tilbage til det fundne.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "type": {
+          "name": "Type",
+          "description": "hallway, bathroom, living, kitchen, bedroom, kids, other eller auto."
+        }
+      }
+    },
+    "set_night": {
+      "name": "Sæt nat",
+      "description": "Sætter nattevinduet (standard 23:00–06:00) for ét rum, eller for hele huset, når du udelader området. Udelad start og slut for at gå tilbage til det lærte.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet; udelad for hele huset."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Hvornår natten starter."
+        },
+        "end": {
+          "name": "Slut",
+          "description": "Hvornår natten slutter."
+        }
+      }
+    },
+    "set_wakeup": {
+      "name": "Sæt vækkelys",
+      "description": "En 20 minutters solopgang i rummet, der når normalt lys på det tidspunkt, du vælger. Udelad tidspunktet for at slå det fra.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "time": {
+          "name": "Tidspunkt",
+          "description": "Hvornår lyset skal være helt oppe."
+        },
+        "days": {
+          "name": "Dage",
+          "description": "Hvilke dage (mon … sun); alle, når udeladt."
+        }
+      }
+    },
+    "set_bedtime": {
+      "name": "Sæt godnat-dæmpning",
+      "description": "Slår den godnat-dæmpning Glow Pilot har lært af din egen rutine fra eller til, eller flytter den til et andet tidspunkt (den bliver lige så lang). Tom start går tilbage til det lærte tidspunkt.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "enabled": {
+          "name": "Til",
+          "description": "Fra stopper dæmpningen i rummet."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Hvornår dæmpningen starter."
+        }
+      }
+    },
+    "rename_mood": {
+      "name": "Omdøb stemning",
+      "description": "Giver en af dine egne stemninger et andet navn.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "mood": {
+          "name": "Stemning",
+          "description": "Stemningens navn nu."
+        },
+        "name": {
+          "name": "Nyt navn",
+          "description": "Hvad den skal hedde."
+        }
+      }
+    },
+    "set_room_values": {
+      "name": "Sæt rummets værdier",
+      "description": "Dine egne værdier for et rum. De går forud for det, Glow Pilot har lært af dine automationer, og dens standarder. Send en værdi som null for at gå tilbage til det lærte (eller standarden).",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "timeout_min": {
+          "name": "Slukker efter",
+          "description": "Minutter uden bevægelse, før lyset slukker."
+        },
+        "max_pct": {
+          "name": "Maks lysstyrke",
+          "description": "Det kraftigste, bevægelse tænder (dag)."
+        },
+        "day_pct": {
+          "name": "Dag-lysstyrke",
+          "description": "Lysstyrken om dagen (ellers følger den solen eller lux-føleren)."
+        },
+        "night_pct": {
+          "name": "Natlys",
+          "description": "Lysstyrken om natten."
+        },
+        "min_pct": {
+          "name": "Laveste lysstyrke",
+          "description": "Det svageste et tændt rum får uden for natten (lige under lux-grænsen eller i skumringen)."
+        },
+        "lux_below": {
+          "name": "Kun under",
+          "description": "Bevægelse tænder kun under så mange lux."
+        },
+        "warn": {
+          "name": "Dæmp før sluk",
+          "description": "Dæmp i 10 sekunder, før lyset slukker."
+        },
+        "humidity_hold_above": {
+          "name": "Bliv tændt ved fugt",
+          "description": "Lyset bliver tændt, mens fugten er på eller over dette (0 = fra)."
+        },
+        "auto_on_lights": {
+          "name": "Bevægelse tænder",
+          "description": "De lys, bevægelse tænder. Tom: bevægelse holder kun lyset tændt."
+        }
+      }
+    },
+    "reset_room_values": {
+      "name": "Nulstil rummets værdier",
+      "description": "Glemmer alle dine egne værdier for et rum: tilbage til det lærte og standarderne.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        }
+      }
+    },
+    "set_night_colour": {
+      "name": "Natlysets farve",
+      "description": "Natlysets farve på lamper, der kan vise farver.",
+      "fields": {
+        "colour": {
+          "name": "Farve",
+          "description": "amber (rav), red (rød) eller warm (varm hvid)"
+        }
+      }
+    }
+  }
+}

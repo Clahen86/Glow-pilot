@@ -1,0 +1,225 @@
+set_mood:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    mood:
+      required: true
+      example: cosy
+      selector:
+        text:
+save_mood:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    name:
+      required: true
+      example: Lørdagshygge
+      selector:
+        text:
+delete_mood:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    mood:
+      required: true
+      selector:
+        text:
+set_signal_lamp:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    entity_id:
+      required: false
+      selector:
+        entity:
+          domain: light
+set_room_type:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    type:
+      required: true
+      example: bedroom
+      selector:
+        select:
+          options:
+            - auto
+            - hallway
+            - bathroom
+            - living
+            - kitchen
+            - bedroom
+            - kids
+            - other
+set_night:
+  fields:
+    area_id:
+      required: false
+      selector:
+        area:
+    start:
+      required: false
+      example: "22:30"
+      selector:
+        time:
+    end:
+      required: false
+      example: "06:30"
+      selector:
+        time:
+set_wakeup:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    time:
+      required: false
+      example: "06:30"
+      selector:
+        time:
+    days:
+      required: false
+      example: [mon, tue, wed, thu, fri]
+      selector:
+        select:
+          multiple: true
+          options:
+            - mon
+            - tue
+            - wed
+            - thu
+            - fri
+            - sat
+            - sun
+set_bedtime:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    enabled:
+      required: false
+      selector:
+        boolean:
+    start:
+      required: false
+      example: "22:30"
+      selector:
+        time:
+rename_mood:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    mood:
+      required: true
+      example: Lørdag
+      selector:
+        text:
+    name:
+      required: true
+      example: Lørdagshygge
+      selector:
+        text:
+set_room_values:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    timeout_min:
+      required: false
+      example: 10
+      selector:
+        number:
+          min: 0.5
+          max: 240
+          step: 0.5
+          unit_of_measurement: min
+    max_pct:
+      required: false
+      example: 80
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    day_pct:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    night_pct:
+      required: false
+      example: 10
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    min_pct:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    lux_below:
+      required: false
+      example: 30
+      selector:
+        number:
+          min: 1
+          max: 5000
+          unit_of_measurement: lx
+          mode: box
+    warn:
+      required: false
+      selector:
+        boolean:
+    humidity_hold_above:
+      required: false
+      example: 70
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    auto_on_lights:
+      required: false
+      selector:
+        entity:
+          domain: light
+          multiple: true
+reset_room_values:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+
+set_night_colour:
+  fields:
+    colour:
+      required: true
+      example: amber
+      selector:
+        select:
+          options:
+            - amber
+            - red
+            - warm

@@ -1,0 +1,315 @@
+"""The sidebar panel's data: every room with its settings, the moods, the routines, the move from the owner's
+automations and the shadow log – in one payload. Plus the one combined action: switch a room over."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import color as color_util
+
+from . import circadian, moods
+from .const import TIMEOUT_MIN
+
+if TYPE_CHECKING:
+    from .discovery import Area
+    from .engine import Engine
+
+AGREE_PCT = 10  # shadow comparison agrees when the brightness is within this …
+AGREE_K = 400  # … and the colour temperature within this
+KINDS = ("motion", "buttons", "signals", "tv", "bedtime", "smoke")
+_REASONS = {"blueprint": "blueprint", "no motion trigger": "no_motion", "lights without an area": "no_area"}
+
+
+# ---------- shadow log ----------
+
+def agrees(c: dict[str, Any]) -> bool:
+    """Glow Pilot and what really happened agree: both off, or brightness ±10 % and colour temperature ±400 K."""
+    proposed = c.get("pct") if c.get("proposed") == "turn_on" else None
+    actual = c.get("actual_pct")
+    if proposed is None or actual is None:
+        return proposed is None and actual is None
+    if abs(proposed - actual) > AGREE_PCT:
+        return False
+    k, actual_k = c.get("k"), c.get("actual_k")
+    return k is None or actual_k is None or abs(k - actual_k) <= AGREE_K
+
+
+def agreement(comparisons: list[dict[str, Any]]) -> dict[str, Any]:
+    n = len(comparisons)
+    same = sum(1 for c in comparisons if agrees(c))
+    return {"n": n, "agree": same, "pct": round(same * 100 / n) if n else None}
+
+
+# ---------- the owner's automations and what covers them ----------
+
+def automation_entities(hass: HomeAssistant) -> dict[str, str]:
+    """Alias (or id) -> automation entity id."""
+    out: dict[str, str] = {}
+    component = hass.data.get("automation")
+    for ent in getattr(component, "entities", None) or []:
+        cfg = getattr(ent, "raw_config", None)
+        if isinstance(cfg, dict) and getattr(ent, "entity_id", None):
+            out.setdefault(str(cfg.get("alias") or cfg.get("id") or "?"), ent.entity_id)
+    for st in hass.states.async_all("automation"):
+        for key in (st.attributes.get("friendly_name"), st.attributes.get("id")):
+            if key:
+                out.setdefault(str(key), st.entity_id)
+    return out
+
+
+def owner_automations(engine: Engine) -> dict[str, dict[str, Any]]:
+    """Every owner automation that touches lights: alias -> kinds, areas, what was learned and why not covered."""
+    imp, extra, rt = engine.imported, engine.extra, engine.routines
+    by_name = {a.name: a.area_id for a in engine.disc.areas.values()}
+    rows: dict[str, dict[str, Any]] = {}
+
+    def row(alias: str) -> dict[str, Any]:
+        return rows.setdefault(alias, {"kinds": set(), "areas": set(), "learned": {}, "reason": None,
+                                       "no_area": False})
+
+    for alias, per_area in imp.automations.items():
+        r = row(alias)
+        r["kinds"].add("motion")
+        for name, learned in per_area.items():
+            if name == "(no area)":
+                r["no_area"] = True
+                continue
+            if a_id := by_name.get(name):
+                r["areas"].add(a_id)
+                r["learned"][a_id] = learned
+    for alias, a_ids in imp.signals.items():
+        r = row(alias)
+        r["kinds"].add("signals")
+        r["areas"] |= set(a_ids)
+    button_aliases = {a for b in extra.buttons.values() for a in b.aliases}
+    for alias in button_aliases:
+        row(alias)["kinds"].add("buttons")
+    for m in engine.buttons.mappings.values():
+        for alias in (m.binding.aliases if m.binding else ()):
+            row(alias)["areas"].add(m.area_id)
+    tv_areas = set(rt.tvs.values())
+    for alias in extra.tv_autos:
+        r = row(alias)
+        r["kinds"].add("tv")
+        r["areas"] |= tv_areas
+    for a_id, fade in rt.bedtime_learned.items():
+        r = row(fade["alias"])
+        r["kinds"].add("bedtime")
+        r["areas"].add(a_id)
+    for alias in extra.smoke_autos:
+        row(alias)["kinds"].add("smoke")
+    for alias, reason in imp.not_covered.items():
+        if alias in rows and rows[alias]["kinds"]:
+            continue
+        r = row(alias)
+        r["reason"] = next((key for text, key in _REASONS.items() if reason.startswith(text)), "other")
+    return rows
+
+
+def covered(engine: Engine, info: dict[str, Any], control: set[str]) -> dict[str, bool]:
+    """Per kind: would Glow Pilot do this automation's job with these rooms in control mode?"""
+    rt, sig, btn = engine.routines, engine.signals, engine.buttons
+    areas = info["areas"]
+    out: dict[str, bool] = {}
+    for kind in info["kinds"]:
+        if kind == "motion":
+            out[kind] = bool(areas) and not info["no_area"] and areas <= control
+        elif kind == "signals":
+            out[kind] = any(a in sig.lamps and (a in sig.enabled or a in control) for a in areas)
+        elif kind == "buttons":
+            out[kind] = any(a in btn.enabled or a in control for a in areas)
+        elif kind == "tv":
+            out[kind] = bool(areas & control)
+        elif kind == "bedtime":
+            out[kind] = any(a in control and rt.bedtime.get(a, {}).get("enabled", True) for a in areas
+                            if a in rt.bedtime_learned)
+        elif kind == "smoke":
+            out[kind] = bool(rt.smoke_light and rt.smoke)
+    return out
+
+
+def _is_covered(by: dict[str, bool]) -> bool:
+    return bool(by) and all(by.values())
+
+
+def switch_over_list(engine: Engine, area_id: str) -> list[dict[str, str]]:
+    """Automations that are on and that Glow Pilot covers once this room is in control mode (alias, entity)."""
+    entities = automation_entities(engine.hass)
+    after = engine.control | {area_id}
+    out = []
+    for alias, info in sorted(owner_automations(engine).items()):
+        if area_id not in info["areas"] or not _is_covered(covered(engine, info, after)):
+            continue
+        eid = entities.get(alias)
+        if eid and (st := engine.hass.states.get(eid)) and st.state == "on":
+            out.append({"alias": alias, "entity_id": eid})
+    return out
+
+
+async def async_switch_over(engine: Engine, area_id: str) -> list[str]:
+    """Control mode for the room, then switch off the owner's automations it now covers. Never deletes any."""
+    engine.area_or_raise(area_id)
+    targets = [x["entity_id"] for x in switch_over_list(engine, area_id)]
+    await engine.async_set_control(area_id, True)
+    if targets:
+        await engine.hass.services.async_call("automation", "turn_off", {"entity_id": targets}, blocking=True)
+    return targets
+
+
+def migration(engine: Engine) -> list[dict[str, Any]]:
+    hass = engine.hass
+    entities = automation_entities(hass)
+    areas = engine.disc.areas
+    out = []
+    for alias, info in owner_automations(engine).items():
+        by = covered(engine, info, engine.control)
+        after = covered(engine, info, engine.control | info["areas"])  # once all its rooms are switched over
+        eid = entities.get(alias)
+        st = hass.states.get(eid) if eid else None
+        a_ids = sorted(info["areas"], key=lambda a: areas[a].name.casefold() if a in areas else a)
+        out.append({
+            "alias": alias, "entity_id": eid, "state": st.state if st else None,
+            "areas": [{"area_id": a, "name": areas[a].name if a in areas else a} for a in a_ids],
+            "kinds": [k for k in KINDS if k in info["kinds"]], "covered_by": by, "covered": _is_covered(by),
+            "covered_after_switch": _is_covered(after),
+            "learned": {a: info["learned"][a] for a in a_ids if a in info["learned"]},
+            "reason": info["reason"],
+        })
+    out.sort(key=lambda r: ((r["areas"][0]["name"].casefold() if r["areas"] else "~"), r["alias"].casefold()))
+    return out
+
+
+# ---------- moods: colour swatches for the chips ----------
+
+def _swatch_builtin(m: moods.Mood) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for c in m.colours:
+        out.append({"hs": list(c), "pct": m.colour_pct or m.pct[0]} if isinstance(c, tuple)
+                   else {"k": c, "pct": m.colour_pct or m.pct[0]})
+    for k, p in {(m.kelvin[0], m.pct[0]), (m.kelvin[1], m.pct[1])}:
+        if {"k": k, "pct": p} not in out:
+            out.append({"k": k, "pct": p})
+    return out
+
+
+def _swatch_own(snap: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for rec in snap.values():
+        if not rec.get("on"):
+            out.append({"off": True})
+            continue
+        pct = round(rec["brightness"] * 100 / 255) if isinstance(rec.get("brightness"), (int, float)) else 100
+        if "kelvin" in rec:
+            out.append({"k": rec["kelvin"], "pct": pct})
+        elif "hs" in rec:
+            out.append({"hs": list(rec["hs"]), "pct": pct})
+        elif "xy" in rec:
+            h, s = color_util.color_xy_to_hs(*rec["xy"])
+            out.append({"hs": [round(h, 1), round(s, 1)], "pct": pct})
+        else:
+            out.append({"k": 2700, "pct": pct})
+    return out
+
+
+def builtin_moods(language: str) -> list[dict[str, Any]]:
+    return [{"key": k, "name": moods.name_of(k, language), "icon": m.icon, "accent": m.accent,
+             "pct": list(m.pct), "kelvin": list(m.kelvin), "swatches": _swatch_builtin(m)}
+            for k, m in moods.BUILTIN.items()]
+
+
+# ---------- rooms ----------
+
+def _room(engine: Engine, area: Area, language: str, ids: dict[str, str], migr: list[dict[str, Any]]) -> dict[str, Any]:
+    hass = engine.hass
+    a_id = area.area_id
+    base = engine.room_payload(area, language, ids)
+    s = engine.settings(area)
+    learned = engine.learned(area)
+    auto_on = set(s["auto_on_lights"])
+    lamp = engine.signals.lamps.get(a_id)
+    for light in base["lights"]:
+        st = hass.states.get(light["entity_id"])
+        light["state"] = st.state if st else None
+        light["auto_on"] = light["entity_id"] in auto_on
+        light["signal_lamp"] = light["entity_id"] == lamp
+    own = engine.own_moods.get(a_id, {})
+    history = list(engine.comparisons.get(a_id, ()))[-20:]
+    rt = engine.routines
+    bed = rt.bedtime.get(a_id)
+    learned_bed = rt.bedtime_learned.get(a_id)
+    return {
+        **base,
+        "room_type_source": engine.room_source.get(a_id, "name"),
+        "room_type_set": a_id in engine.room_types,
+        "control": engine.is_control(a_id),
+        "buttons": {"available": a_id in engine.buttons.areas(), "on": a_id in engine.buttons.enabled,
+                    "entity": ids.get(f"{a_id}_buttons")},
+        "signals": {"available": a_id in engine.signals.lamps, "on": a_id in engine.signals.enabled,
+                    "entity": ids.get(f"{a_id}_signals"), "lamp": lamp,
+                    "lamp_set": a_id in engine.signals.manual},
+        "night": {"start": s["night_start"], "end": s["night_end"], "source": s["night_source"],
+                  "set": a_id in engine.nights},
+        "learned": {
+            "timeout_min": s["timeout_min"], "timeout_learned": learned.timeout_min is not None,
+            "timeout_default": TIMEOUT_MIN[area.room],
+            "max_pct": s["max_pct"], "day_pct": s["day_pct"], "night_pct": s["night_pct"],
+            "lux_below": s["lux_below"] if s["lux_sensors"] else None, "lux_learned": learned.lux_below is not None,
+            "lux_sensors": s["lux_sensors"], "motion_sensors": s["motion_sensors"],
+            "auto_on_lights": s["auto_on_lights"], "lamp_lux": s.get("lamp_lux"),
+            "humidity_hold": s.get("humidity_hold"), "warn_dim": s.get("warn_dim"),
+            "humidity_sensors": engine.humidity_sensors(area),
+        },
+        # Editable in the panel: {value, learned, default, source: own | learned | default} per value.
+        "values": engine.values_payload(area),
+        "own_moods": [{"key": n, "name": n, "swatches": _swatch_own(own[n])}
+                      for n in sorted(own, key=str.casefold)],
+        "wakeup": rt.wakeup.get(a_id),
+        "bedtime": None if not bed else {
+            "start": circadian.hhmm(bed["start"]), "off": circadian.hhmm(bed["off"]),
+            "fade_min": round(bed["fade_s"] / 60), "pct": bed["pct"], "enabled": bed["enabled"],
+            "learned_start": circadian.hhmm(learned_bed["start"]) if learned_bed else None,
+            "moved": bool((rt.bedtime_set.get(a_id) or {}).get("start")), "from": bed["alias"],
+            "from_entity": next((r["entity_id"] for r in migr if r["alias"] == bed["alias"]), None),
+        },
+        "tv": sorted(m for m, a in rt.tvs.items() if a == a_id),
+        "comparisons": [{**c, "agree": agrees(c)} for c in reversed(history)],
+        "agreement": agreement(history),
+        "switch_over": switch_over_list(engine, a_id),
+        "migration_count": sum(1 for r in migr if any(x["area_id"] == a_id for x in r["areas"])),
+    }
+
+
+def payload(hass: HomeAssistant, engine: Engine, ids: dict[str, str]) -> dict[str, Any]:
+    language = hass.config.language or "en"
+    migr = migration(engine)
+    rooms = [_room(engine, a, language, ids, migr) for a in sorted(engine.light_areas.values(),
+                                                                    key=lambda a: a.name.casefold())]
+    house_night = engine.nights.get("*")
+    reg = er.async_get(hass)
+    unassigned = []
+    for eid in engine.disc.unassigned_lights:
+        st = hass.states.get(eid)
+        ent = reg.async_get(eid)
+        name = (st.attributes.get("friendly_name") if st else None) or (ent.name or ent.original_name if ent else None)
+        unassigned.append({"entity_id": eid, "name": name or eid})
+    rt = engine.routines
+    return {
+        "loaded": True,
+        "language": language,
+        "house": {
+            "night": {"start": circadian.hhmm(house_night[0]), "end": circadian.hhmm(house_night[1]), "set": True}
+            if house_night else {"start": circadian.hhmm(circadian.DEFAULT_NIGHT[0]),
+                                 "end": circadian.hhmm(circadian.DEFAULT_NIGHT[1]), "set": False},
+            "night_colour": engine.night_colour,
+            "away": {"on": rt.away_lights, "entity": ids.get("away_lights"), "running": rt.away.get("light"),
+                     "rooms": sorted(a.name for a in rt._away_rooms())},
+            "smoke": {"on": rt.smoke_light, "entity": ids.get("smoke_light"), "sensors": len(rt.smoke),
+                      "blinks": engine.extra.smoke_blink},
+        },
+        "rooms": rooms,
+        "builtin_moods": builtin_moods(language),
+        "unassigned": unassigned,
+        "migration": migr,
+    }

@@ -1,0 +1,115 @@
+# Modelled on a real bathroom automation: day/night brightness, a warning dim before off and a humidity gate.
+automation:
+  - id: "1700000000101"
+    alias: Ground floor bathroom - adaptive lighting
+    triggers:
+      - entity_id:
+          - binary_sensor.ground_bath_occupancy
+        to:
+          - "on"
+        id: ON
+        trigger: state
+      - entity_id:
+          - binary_sensor.ground_bath_occupancy
+        to:
+          - "off"
+        for:
+          minutes: 5
+        id: OFF_TIMER
+        trigger: state
+      - entity_id:
+          - binary_sensor.ground_bath_occupancy
+        to:
+          - "off"
+        for:
+          minutes: 10
+        id: OFF_NIGHT_TIMER
+        trigger: state
+      - trigger: numeric_state
+        entity_id: sensor.ground_bath_humidity
+        below: 60
+        id: OFF_TIMER
+    conditions:
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.ground_bath_occupancy
+            state:
+              - "off"
+          - condition: numeric_state
+            entity_id: sensor.ground_bath_illuminance
+            below: 20
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: ON
+            sequence:
+              - choose:
+                  - conditions:
+                      - condition: time
+                        after: "23:00:00"
+                        before: "06:00:00"
+                    sequence:
+                      - action: light.turn_on
+                        data:
+                          brightness_pct: 15
+                        target:
+                          entity_id: light.ground_bath
+                  - conditions: []
+                    sequence:
+                      - action: light.turn_on
+                        data:
+                          brightness_pct: 100
+                        target:
+                          entity_id: light.ground_bath
+          - conditions:
+              - condition: or
+                conditions:
+                  - condition: trigger
+                    id: OFF_TIMER
+                  - condition: trigger
+                    id: OFF_NIGHT_TIMER
+            sequence:
+              - condition: state
+                entity_id: light.ground_bath
+                state: "on"
+              - condition: state
+                entity_id: binary_sensor.ground_bath_occupancy
+                state: "off"
+                for:
+                  minutes: 5
+              - condition: numeric_state
+                entity_id: sensor.ground_bath_humidity
+                below: 60
+              - data:
+                  brightness_pct: 1
+                  transition: 4
+                action: light.turn_on
+                target:
+                  entity_id: light.ground_bath
+              - choose:
+                  - conditions:
+                      - condition: trigger
+                        id: OFF_NIGHT_TIMER
+                    sequence:
+                      - delay:
+                          minutes: 1
+                  - conditions:
+                      - condition: trigger
+                        id: OFF_TIMER
+                    sequence:
+                      - delay:
+                          seconds: 30
+              - condition: state
+                entity_id: binary_sensor.ground_bath_occupancy
+                state:
+                  - "off"
+              - condition: numeric_state
+                entity_id: sensor.ground_bath_humidity
+                below: 60
+              - action: light.turn_off
+                data: {}
+                target:
+                  entity_id: light.ground_bath
+    mode: restart

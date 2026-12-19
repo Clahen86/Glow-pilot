@@ -1,0 +1,1528 @@
+// "Free - Support": one quiet line with a small Ko-fi pill, the same in each of Clahen86's apps (keep the copies alike).
+// <clahen86-kofi name="Update Guard" lang="da"> - never a pop-up or a notification.
+const KOFI = { da: ["{n} er gratis", "Støt"], en: ["{n} is free", "Support"], de: ["{n} ist kostenlos", "Unterstützen"],
+  fr: ["{n} est gratuit", "Soutenir"], nl: ["{n} is gratis", "Steun"], sv: ["{n} är gratis", "Stöd"], nb: ["{n} er gratis", "Støtt"],
+  pl: ["{n} jest darmowy", "Wesprzyj"], it: ["{n} è gratuito", "Sostieni"] };
+if (!customElements.get("clahen86-kofi")) {
+  customElements.define("clahen86-kofi", class extends HTMLElement {
+    static get observedAttributes() { return ["name", "lang"]; }
+    connectedCallback() { this.render(); }
+    attributeChangedCallback() { this.render(); }
+    render() {
+      const l = String(this.getAttribute("lang") || document.documentElement.lang || navigator.language || "en").slice(0, 2).toLowerCase();
+      const [t, b] = KOFI[l] || KOFI.en, n = this.getAttribute("name") || "";
+      const e = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+      this.shadowRoot.innerHTML = `<style>
+        :host{display:flex;justify-content:center;align-items:center;gap:10px;margin:14px 0 4px;font-size:12.5px;color:var(--secondary-text-color,var(--muted,#888))}
+        a{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid var(--divider-color,var(--line2,rgba(127,127,127,.35)));
+          color:var(--primary-text-color,var(--text,inherit));text-decoration:none;font-weight:600;transition:border-color .2s,transform .2s}
+        a:hover{border-color:var(--primary-color,var(--accent,#03a9f4));transform:translateY(-1px)}svg{color:#ff6b8a}</style>
+        <span>${e(n ? t.replace("{n}", n) : t.replace("{n} ", ""))}</span><a href="https://ko-fi.com/clahen86" target="_blank" rel="noopener"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 5 6.4 5c2 0 3.3 1 4.1 2.3h3C14.3 6 15.6 5 17.6 5 21 5 23.1 8.4 21.6 11.8 19.5 16.4 12 21 12 21z"/></svg>${e(b)}</a>`;
+    }
+  });
+}
+/* Glow Pilot – sidebar panel (admins). Rooms, moods, routines, the move from your own automations and the shadow log.
+   Plain web component, no build step. Same "ambient glow and glass" look as the cards. */
+
+const TEXT = {
+  en: {
+    title: "Glow Pilot", tabs: { rooms: "Rooms", moods: "Moods", routines: "Routines", migration: "Switch-over", log: "Log" },
+    loading: "Loading…", notLoaded: "Glow Pilot is not set up yet. Add it under Settings → Devices & services.",
+    control: "Runs it", shadow: "Shadow", nOn: (a, b) => `${a} of ${b} on`, off: "Off", noMood: "No mood",
+    roomsOn: (a, b) => `${a} of ${b} rooms lit`, inControl: (a, b) => `Runs ${a} of ${b} rooms`,
+    nightColour: "Night light colour (lights that can show colours)", nightColours: { amber: "Amber (recommended)", red: "Red", warm: "Warm white" },
+    houseNight: "Night for the whole house", houseNightHint: "Bedrooms get no automatic light at night, and other rooms a warm night light. A room's own night wins.",
+    reset: "Reset", useHouse: "Use the house's", from: "From", to: "To",
+    controlRow: "Glow Pilot runs the lights", controlHint: "Off: shadow mode – it only watches and logs what it would do.",
+    buttonsRow: "Buttons and remotes", buttonsHint: "Work through Glow Pilot, also in shadow mode.",
+    signalsRow: "Signal lamp", signalsHint: "Shows the electricity price and finished machines, also in shadow mode.",
+    roomType: "Room type", auto: (t) => (t ? `Automatic (${t})` : "Automatic"), night: "Night", nightHint: (s) => `Now: ${s}`,
+    lamp: "Signal lamp", lampAuto: (n) => `Automatic${n ? ` (${n})` : ""}`, noColour: "No colour light in this room.",
+    learned: "Learned from your automations", learnedHint: "Read-only. Change your automation and Glow Pilot learns it again.",
+    timeout: "Off after", maxPct: "Max", luxBelow: "Only below", autoOn: "Motion switches on", lampLux: "Lamps add",
+    humidity: "Stays on while humidity ≥", warnDim: "Dims before off to", dayNight: "Day / night", noneLearned: "–",
+    minutes: (m) => `${m} min`, defaultV: "default", allLights: "every light", noLights: "none (living room by hand)",
+    lights: "Lights", caps: { onoff: "on/off", brightness: "dim", color_temp: "white", color: "colour" },
+    autoOnTag: "motion", lampTag: "signal",
+    unassigned: "Lights without a room", unassignedHint: "Glow Pilot leaves these alone. Give them an area in Home Assistant and they join that room.",
+    openAreas: "Open areas",
+    types: { hallway: "Hallway", bathroom: "Bathroom", living: "Living room", kitchen: "Kitchen", bedroom: "Bedroom", kids: "Kids room", other: "Other" },
+    typeSrc: { name: "from the name", "set by you": "set by you", "a person's name": "a person's name", "good-night routine": "good-night routine", "presence automation with a night setting": "night setting in your automation" },
+    nightSrc: { "set for the room": "set for the room", "set for the house": "the house's", learned: "learned", default: "default" },
+    builtIn: "Built-in moods", builtInHint: "Every room has these. Each light gets what it can show.",
+    ownMoods: "Your own moods", noOwn: "Save how a room looks as your own mood from the room card – it shows up here.", noOwnTitle: "No own moods yet",
+    rename: "Rename", del: "Delete", save: "Save", cancel: "Cancel", delQ: (n) => `Delete “${n}”?`, newName: "New name",
+    house: "The whole house", away: "Away lights", awayHint: (r) => `Nobody home after sunset: a light in ${r || "the living room or kitchen"} comes on now and then until 23:30.`,
+    awayNone: "Only rooms Glow Pilot runs take part.", awayNow: (l) => `On now: ${l}`,
+    smoke: "Smoke alarm light", smokeHint: (n) => `Every light 100 % cold white when a smoke alarm goes off – in every mode. ${n === 1 ? "1 smoke sensor" : `${n} smoke sensors`}.`,
+    wakeup: "Wake-up light", wakeupHint: "20-minute sunrise, fully up at", bedtime: "Good-night fade",
+    bedtimeHint: (b) => `Dims to ${b.pct} % over ${b.fade_min} min, off at ${b.off}`, learnedFrom: (a) => `Learned from “${a}”`,
+    backToLearned: (t) => `Back to ${t}`, tv: "TV evening", tvHint: "TV on in the evening: Film, back 2 min after it goes off.",
+    days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], noRoutine: "Nothing learned for this room.",
+    migrIntro: "Your own light automations and what Glow Pilot learned from them. When a room is covered, switch it over: Glow Pilot takes the room and your covered automations are switched off – never deleted, you can switch them on again any time.",
+    switchOver: "Switch the room over", switchOverQ: (r) => `Switch ${r} over?`,
+    switchOverBody: (r) => `Glow Pilot will run the lights in ${r}. These automations of yours are switched off (not deleted):`,
+    switchOverNone: "None of your automations needs switching off.", yesSwitch: "Switch over",
+    turnOff: "Turn off", turnOn: "Turn on", turnOffQ: (a) => `Turn off “${a}”?`, turnOnQ: (a) => `Turn on “${a}”?`,
+    turnOffBody: "The automation stays in Home Assistant – you can turn it on again here or under Settings → Automations.",
+    turnOnBody: "It runs again next to Glow Pilot. In a room Glow Pilot runs, both may switch the same lights.",
+    stateOn: "On", stateOff: "Off", notFound: "not found", covered: "Covered", notCovered: "Not covered yet", readyToSwitch: "Covered once switched over",
+    coveredHint: { motion: "motion", buttons: "buttons", signals: "signals", tv: "TV", bedtime: "good night", smoke: "smoke alarm" },
+    kinds: { motion: "Motion", buttons: "Buttons", signals: "Signals", tv: "TV", bedtime: "Good night", smoke: "Smoke alarm" },
+    reasons: { blueprint: "Blueprint – Glow Pilot can't read it", no_motion: "No motion trigger (time, scene or something else)", no_area: "Its lights have no area", other: "Glow Pilot can't take this over" },
+    alsoIn: (r) => `also ${r}`, noArea: "No room", houseWide: "Whole house", inControlNow: "Glow Pilot runs this room",
+    logIntro: "After each motion in a shadow room, Glow Pilot compares what it would have done with what really happened. They agree when the brightness is within 10 % and the colour temperature within 400 K.",
+    agreement: "Agreement", agreeOf: (a, n) => `${a} of ${n} agree`, noComparisons: "No comparisons yet – they come with motion in shadow rooms.",
+    ready: "Ready to switch over", agree: "Agree", disagree: "Differ", gp: "Glow Pilot",
+    by: { automation: "automation", manual: "by hand", "already on": "already on", none: "nothing" },
+    offWord: "off", today: "Today", yesterday: "Yesterday", close: "Close", working: "Working…", refresh: "Refresh",
+    settings: "Settings", settingsHint: "Learned from your automations, else Glow Pilot's default. Change one here and yours wins.",
+    learnedX: (x) => `learned: ${x}`, defaultX: (x) => `default: ${x}`, resetOne: "Back to learned or default",
+    resetAll: "Reset all", saved: "Saved", followsSun: "follows the sun", offV: "off", onV: "on", noneV: "none",
+    v: { timeout_min: "Off after", lux_below: "Switches on below", max_pct: "Max brightness", day_pct: "Day brightness",
+      night_pct: "Night light", min_pct: "Lowest brightness", warn: "Dims before off", humidity_hold_above: "Stays on while humid",
+      auto_on_lights: "Motion switches on" },
+    warnHint: (p) => `${p} % for 10 s, then off`, humHint: (s) => `While ${s} is at or above`, lampLuxInfo: (x) => `The lamps add ≈ ${x} lx to the sensor`,
+    less: "Less", more: "More",
+  },
+  da: {
+    title: "Glow Pilot", tabs: { rooms: "Rum", moods: "Stemninger", routines: "Rutiner", migration: "Overgang", log: "Log" },
+    loading: "Henter…", notLoaded: "Glow Pilot er ikke sat op endnu. Tilføj den under Indstillinger → Enheder og tjenester.",
+    control: "Styrer", shadow: "Skygge", nOn: (a, b) => `${a} af ${b} tændt`, off: "Slukket", noMood: "Ingen stemning",
+    roomsOn: (a, b) => `${a} af ${b} rum tændt`, inControl: (a, b) => `Styrer ${a} af ${b} rum`,
+    nightColour: "Natlysets farve (lamper der kan vise farver)", nightColours: { amber: "Rav (anbefalet)", red: "Rød", warm: "Varm hvid" },
+    houseNight: "Nat for hele huset", houseNightHint: "Soveværelser får intet automatisk lys om natten, de andre rum et varmt natlys. Et rums egen nat går forud.",
+    reset: "Nulstil", useHouse: "Brug husets", from: "Fra", to: "Til",
+    controlRow: "Glow Pilot styrer lyset", controlHint: "Fra: skyggetilstand – den kigger kun med og logger, hvad den ville gøre.",
+    buttonsRow: "Knapper og fjernbetjeninger", buttonsHint: "Virker gennem Glow Pilot, også i skyggetilstand.",
+    signalsRow: "Signallampe", signalsHint: "Viser elprisen og færdige maskiner, også i skyggetilstand.",
+    roomType: "Rumtype", auto: (t) => (t ? `Automatisk (${t})` : "Automatisk"), night: "Nat", nightHint: (s) => `Nu: ${s}`,
+    lamp: "Signallampe", lampAuto: (n) => `Automatisk${n ? ` (${n})` : ""}`, noColour: "Intet farvelys i rummet.",
+    learned: "Lært af dine automationer", learnedHint: "Kan kun læses. Ret din automation, så lærer Glow Pilot det igen.",
+    timeout: "Slukker efter", maxPct: "Maks", luxBelow: "Kun under", autoOn: "Bevægelse tænder", lampLux: "Lamperne giver",
+    humidity: "Bliver tændt ved fugt ≥", warnDim: "Dæmper før sluk til", dayNight: "Dag / nat", noneLearned: "–",
+    minutes: (m) => `${String(m).replace(".", ",")} min`, defaultV: "standard", allLights: "alle lys", noLights: "ingen (stue i hånden)",
+    lights: "Lys", caps: { onoff: "tænd/sluk", brightness: "dæmp", color_temp: "hvid", color: "farve" },
+    autoOnTag: "bevægelse", lampTag: "signal",
+    unassigned: "Lys uden rum", unassignedHint: "Glow Pilot lader dem være. Giv dem et område i Home Assistant, så kommer de med i rummet.",
+    openAreas: "Åbn områder",
+    types: { hallway: "Gang", bathroom: "Badeværelse", living: "Stue", kitchen: "Køkken", bedroom: "Soveværelse", kids: "Børneværelse", other: "Andet" },
+    typeSrc: { name: "fra navnet", "set by you": "sat af dig", "a person's name": "en persons navn", "good-night routine": "godnat-rutine", "presence automation with a night setting": "nat-indstilling i din automation" },
+    nightSrc: { "set for the room": "sat for rummet", "set for the house": "husets", learned: "lært", default: "standard" },
+    builtIn: "Indbyggede stemninger", builtInHint: "Alle rum har dem. Hvert lys får det, det kan vise.",
+    ownMoods: "Dine egne stemninger", noOwn: "Gem hvordan et rum ser ud som din egen stemning fra rummets kort – så kommer den her.", noOwnTitle: "Ingen egne stemninger endnu",
+    rename: "Omdøb", del: "Slet", save: "Gem", cancel: "Annuller", delQ: (n) => `Slet „${n}“?`, newName: "Nyt navn",
+    house: "Hele huset", away: "Lys når ingen er hjemme", awayHint: (r) => `Ingen hjemme efter solnedgang: et lys i ${r || "stuen eller køkkenet"} tænder nu og da indtil 23:30.`,
+    awayNone: "Kun rum, Glow Pilot styrer, er med.", awayNow: (l) => `Tændt nu: ${l}`,
+    smoke: "Røgalarm-lys", smokeHint: (n) => `Alt lys 100 % koldt hvidt, når en røgalarm går – i alle tilstande. ${n === 1 ? "1 røgalarm" : `${n} røgalarmer`}.`,
+    wakeup: "Vækkelys", wakeupHint: "20 minutters solopgang, helt oppe kl.", bedtime: "Godnat-dæmpning",
+    bedtimeHint: (b) => `Dæmper til ${b.pct} % over ${b.fade_min} min, slukker ${b.off}`, learnedFrom: (a) => `Lært af „${a}“`,
+    backToLearned: (t) => `Tilbage til ${t}`, tv: "TV-aften", tvHint: "TV tænder om aftenen: Film, tilbage 2 min efter det slukker.",
+    days: ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"], noRoutine: "Intet lært for dette rum.",
+    migrIntro: "Dine egne lys-automationer og hvad Glow Pilot har lært af dem. Når et rum er dækket, så skift det over: Glow Pilot overtager rummet, og dine dækkede automationer slås fra – aldrig slettet, du kan altid slå dem til igen.",
+    switchOver: "Skift rummet over", switchOverQ: (r) => `Skift ${r} over?`,
+    switchOverBody: (r) => `Glow Pilot styrer lyset i ${r}. Disse automationer slås fra (de slettes ikke):`,
+    switchOverNone: "Ingen af dine automationer skal slås fra.", yesSwitch: "Skift over",
+    turnOff: "Slå fra", turnOn: "Slå til", turnOffQ: (a) => `Slå „${a}“ fra?`, turnOnQ: (a) => `Slå „${a}“ til?`,
+    turnOffBody: "Automationen bliver i Home Assistant – du kan slå den til igen her eller under Indstillinger → Automationer.",
+    turnOnBody: "Den kører igen ved siden af Glow Pilot. I et rum, Glow Pilot styrer, kan begge tænde de samme lys.",
+    stateOn: "Til", stateOff: "Fra", notFound: "ikke fundet", covered: "Dækket", notCovered: "Ikke dækket endnu", readyToSwitch: "Dækket når rummet skiftes",
+    coveredHint: { motion: "bevægelse", buttons: "knapper", signals: "signaler", tv: "TV", bedtime: "godnat", smoke: "røgalarm" },
+    kinds: { motion: "Bevægelse", buttons: "Knapper", signals: "Signaler", tv: "TV", bedtime: "Godnat", smoke: "Røgalarm" },
+    reasons: { blueprint: "Blueprint – Glow Pilot kan ikke læse den", no_motion: "Ingen bevægelse som trigger (tid, scene eller andet)", no_area: "Dens lys har intet område", other: "Glow Pilot kan ikke overtage den" },
+    alsoIn: (r) => `også ${r}`, noArea: "Uden rum", houseWide: "Hele huset", inControlNow: "Glow Pilot styrer rummet",
+    logIntro: "Efter hver bevægelse i et skyggerum sammenligner Glow Pilot det, den ville have gjort, med det der faktisk skete. De er enige, når lysstyrken er inden for 10 % og farvetemperaturen inden for 400 K.",
+    agreement: "Enighed", agreeOf: (a, n) => `${a} af ${n} enige`, noComparisons: "Ingen sammenligninger endnu – de kommer med bevægelse i skyggerum.",
+    ready: "Klar til at skifte over", agree: "Enig", disagree: "Uenig", gp: "Glow Pilot",
+    by: { automation: "automation", manual: "i hånden", "already on": "allerede tændt", none: "intet" },
+    offWord: "slukket", today: "I dag", yesterday: "I går", close: "Luk", working: "Arbejder…", refresh: "Opdater",
+    settings: "Indstillinger", settingsHint: "Lært af dine automationer, ellers Glow Pilots standard. Ret dem her – dine egne går forud.",
+    learnedX: (x) => `lært: ${x}`, defaultX: (x) => `standard: ${x}`, resetOne: "Tilbage til lært eller standard",
+    resetAll: "Nulstil alle", saved: "Gemt", followsSun: "følger solen", offV: "fra", onV: "til", noneV: "ingen",
+    v: { timeout_min: "Slukker efter", lux_below: "Tænder kun under", max_pct: "Maks lysstyrke", day_pct: "Dag-lysstyrke",
+      night_pct: "Natlys", min_pct: "Laveste lysstyrke", warn: "Dæmper før sluk", humidity_hold_above: "Bliver tændt ved fugt",
+      auto_on_lights: "Bevægelse tænder" },
+    warnHint: (p) => `${p} % i 10 s, så slukket`, humHint: (s) => `Mens ${s} er på eller over`, lampLuxInfo: (x) => `Lamperne giver ≈ ${x} lx på føleren`,
+    less: "Mindre", more: "Mere",
+  },
+};
+
+const ROOM_TYPES = ["hallway", "bathroom", "living", "kitchen", "bedroom", "kids", "other"];
+const ROOM_ICON = {
+  living: "mdi:sofa-outline", kitchen: "mdi:pot-steam-outline", hallway: "mdi:hanger", bathroom: "mdi:shower-head",
+  bedroom: "mdi:bed-outline", kids: "mdi:teddy-bear", other: "mdi:lightbulb-outline",
+};
+const MOOD_LOOK = {
+  cosy: { icon: "mdi:candle", t1: "#e3822a", t2: "#8a3c10", ic: "#ffd98a" },
+  film: { icon: "mdi:movie-open", t1: "#5b3fc4", t2: "#26267a", ic: "#d6bcff" },
+  dinner: { icon: "mdi:silverware-fork-knife", t1: "#a3302a", t2: "#4e1216", ic: "#ffc4aa" },
+  christmas: { icon: "mdi:pine-tree", t1: "#1f5a2e", t2: "#8c1d2a", ic: "#ffe07a" },
+  bright: { icon: "mdi:white-balance-sunny", t1: "#4a5a86", t2: "#262c4a", ic: "#ffe08a" },
+  night: { icon: "mdi:weather-night", t1: "#3b2b80", t2: "#1f1646", ic: "#ffbc90" },
+  auto: { icon: "mdi:brightness-auto", t1: "#1d6f8f", t2: "#14304a", ic: "#9be7ff" },
+};
+const OWN_LOOK = { icon: "mdi:calendar-star", t1: "#93305f", t2: "#46163a", ic: "#ffb8d0" };
+const KIND_ICON = {
+  motion: "mdi:motion-sensor", buttons: "mdi:gesture-tap-button", signals: "mdi:lightbulb-alert", tv: "mdi:television",
+  bedtime: "mdi:weather-night", smoke: "mdi:smoke-detector-variant",
+};
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const AMBER = [255, 176, 64];
+const OFF_GLOW = [150, 120, 110];
+
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+
+function kelvinRgb(k) {
+  const t = Math.max(1000, Math.min(12000, k)) / 100;
+  const r = t <= 66 ? 255 : 329.698727446 * (t - 60) ** -0.1332047592;
+  const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * (t - 60) ** -0.0755148492;
+  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  return [clamp(r), clamp(g), clamp(b)];
+}
+
+function hsRgb(h, s) {
+  const sat = Math.max(0, Math.min(100, s)) / 100;
+  const f = (n) => {
+    const k = (n + h / 60) % 6;
+    return 255 * (1 - sat * Math.max(0, Math.min(k, 4 - k, 1)));
+  };
+  return [clamp(f(5)), clamp(f(3)), clamp(f(1))];
+}
+
+function lightRgb(a) {
+  if (Array.isArray(a.rgb_color) && a.rgb_color.length >= 3) return a.rgb_color.slice(0, 3).map(clamp);
+  if (Array.isArray(a.hs_color) && a.hs_color.length >= 2) return hsRgb(Number(a.hs_color[0]), Number(a.hs_color[1]));
+  if (typeof a.color_temp_kelvin === "number") return kelvinRgb(a.color_temp_kelvin);
+  return null;
+}
+
+const vivid = (c) => {
+  const m = Math.max(...c, 1);
+  return c.map((x) => clamp((x * 255) / m));
+};
+const lift = (c, p) => c.map((x) => clamp(x + (255 - x) * p));
+
+/** Glow of a room from the lights that are on: brightness-weighted mean colour and how strong. */
+function glowOf(on) {
+  if (!on.length) return { rgb: OFF_GLOW, level: 0 };
+  const cols = on.map((s) => {
+    const a = s.attributes || {};
+    return { c: lightRgb(a), w: Math.max(0.1, (typeof a.brightness === "number" ? a.brightness : 255) / 255) };
+  });
+  const known = cols.filter((x) => x.c);
+  const level = cols.reduce((a, x) => a + x.w, 0) / cols.length;
+  if (!known.length) return { rgb: AMBER, level };
+  const tw = known.reduce((a, x) => a + x.w, 0);
+  return { rgb: vivid([0, 1, 2].map((i) => known.reduce((a, x) => a + x.c[i] * x.w, 0) / tw)), level };
+}
+
+function glowVars(g) {
+  const gi = g.level ? (0.55 + 0.45 * Math.min(1, g.level * 1.6)).toFixed(2) : "0.25";
+  return `--g:${g.rgb.join(",")};--gl:${lift(g.rgb, 0.35).join(",")};--gi:${gi}`;
+}
+
+/** A mood swatch as a CSS colour (dimmer swatches a little darker, off as a dark ring). */
+function swatchCss(sw) {
+  if (sw.off) return null;
+  const rgb = sw.hs ? hsRgb(sw.hs[0], sw.hs[1]) : kelvinRgb(sw.k || 2700);
+  const p = Math.max(0.55, Math.min(1, 0.55 + (sw.pct ?? 100) / 220));
+  return `rgb(${rgb.map((x) => clamp(x * p)).join(",")})`;
+}
+
+const STYLE = `
+  :host {
+    display: block; height: 100%; min-height: 100vh; box-sizing: border-box; position: relative;
+    --gp-text: #fbf1e8; --gp-muted: #c9b2a6; --gp-faint: #a58e84; --gp-amber: #ffb43c; --gp-gold: #ffc94d;
+    --gp-line: rgba(255, 228, 210, .10); --gp-glass: rgba(255, 255, 255, .045); --gp-ok: #7fd6a4; --gp-bad: #ff9b85;
+    color: var(--gp-text); font-family: var(--paper-font-body1_-_font-family, Roboto, "Segoe UI", system-ui, sans-serif);
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(70% 40% at 8% 0%, rgba(255, 160, 60, .20), transparent 70%),
+      radial-gradient(60% 40% at 100% 100%, rgba(140, 40, 100, .28), transparent 70%),
+      linear-gradient(170deg, #2b1a1e 0%, #211419 50%, #180e14 100%);
+    background-attachment: fixed;
+  }
+  * { box-sizing: border-box; }
+  button, input, select { font: inherit; color: inherit; }
+  ha-icon { color: inherit; flex: none; }
+  .scroller { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .toolbar {
+    position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 12px 0 4px;
+    background: linear-gradient(180deg, rgba(36, 22, 27, .92), rgba(36, 22, 27, .78)); backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--gp-line);
+  }
+  .toolbar ha-menu-button { color: var(--gp-text); --mdc-theme-text-primary-on-background: var(--gp-text); }
+  .toolbar .brand { display: flex; align-items: center; gap: 10px; padding-left: 10px; min-width: 0; }
+  .toolbar .logo { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; --mdc-icon-size: 20px;
+    color: #2a1606; background: radial-gradient(circle at 40% 30%, #ffe2a6, #ffad3a 60%, #e8821e);
+    box-shadow: 0 0 16px rgba(255, 170, 60, .55); }
+  .toolbar .tt { font-size: 20px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; }
+  .toolbar .st { margin-left: auto; font-size: 13px; color: var(--gp-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tabs-in { display: flex; gap: 6px; max-width: 1192px; margin: 0 auto; }
+  @media (min-width: 900px) { .tabs { padding-left: 24px !important; padding-right: 24px !important; } }
+  .tabs {
+    position: sticky; top: 56px; z-index: 4; display: block; padding: 10px 16px; overflow-x: auto; scrollbar-width: none;
+    background: linear-gradient(180deg, rgba(33, 20, 25, .86), rgba(33, 20, 25, .55) 80%, transparent);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: none; display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border-radius: 20px; cursor: pointer;
+    border: 1px solid var(--gp-line); background: var(--gp-glass); color: var(--gp-muted); font-size: 14.5px; font-weight: 500;
+    --mdc-icon-size: 19px; transition: background .2s, color .2s, box-shadow .2s; -webkit-tap-highlight-color: transparent;
+  }
+  .tab.on {
+    color: #2a1606; border-color: transparent; font-weight: 600;
+    background: linear-gradient(90deg, #ffa21f, var(--gp-amber) 60%, #ffc458);
+    box-shadow: 0 0 18px rgba(255, 170, 50, .40), inset 0 1px 0 rgba(255, 255, 255, .3);
+  }
+  .tab .n { font-size: 12px; min-width: 20px; height: 20px; border-radius: 10px; display: grid; place-items: center; padding: 0 6px;
+    background: rgba(255, 255, 255, .12); }
+  .tab.on .n { background: rgba(60, 30, 0, .18); }
+  @media (max-width: 599px) {
+    .tabs { padding: 8px 10px !important; }
+    .tabs-in { gap: 4px; }
+    .tab { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; height: 56px; padding: 0 2px;
+      border-radius: 16px; font-size: 11.5px; --mdc-icon-size: 22px; position: relative; }
+    .tab .tl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tab .n { position: absolute; top: 4px; right: calc(50% - 26px); min-width: 17px; height: 17px; font-size: 10.5px; padding: 0 4px; }
+    .tab.on .n { background: rgba(60, 30, 0, .22); }
+  }
+  .content { max-width: 1240px; margin: 0 auto; padding: 6px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+  @media (min-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .content { padding: 10px 24px 48px; } }
+  .glass {
+    position: relative; border-radius: 22px; padding: 16px; border: 1px solid rgba(255, 214, 180, .12);
+    background:
+      radial-gradient(90% 60% at 0% 0%, rgba(255, 170, 70, .09), transparent 70%),
+      linear-gradient(165deg, rgba(58, 36, 40, .72), rgba(36, 22, 28, .72));
+    box-shadow: 0 10px 30px rgba(15, 4, 10, .35), inset 0 1px 0 rgba(255, 240, 225, .07);
+  }
+  .h { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+  .h ha-icon { --mdc-icon-size: 22px; color: #f3d8b6; }
+  .h .r { margin-left: auto; }
+  .hint { font-size: 13.5px; line-height: 1.45; color: var(--gp-muted); margin: 2px 0 10px; }
+  .sec { font-size: 12.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--gp-faint); margin: 8px 4px 0; }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .row {
+    position: relative; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 12px 8px 14px; border-radius: 18px;
+    border: 1px solid rgba(255, 235, 220, .07); background: rgba(255, 255, 255, .035);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05); transition: background .4s, border-color .4s, transform .12s;
+  }
+  button.row { width: 100%; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button.row:active { transform: scale(.99); }
+  button.row:hover { border-color: rgba(255, 235, 220, .16); }
+  .row.lit {
+    background: linear-gradient(90deg, rgba(var(--g), calc(.26 * var(--gi))), rgba(var(--g), .04) 78%), rgba(255, 255, 255, .03);
+    border-color: rgba(var(--gl), .18);
+  }
+  .ri { flex: none; width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; --mdc-icon-size: 26px;
+    color: var(--gp-faint); background: rgba(255, 255, 255, .05); transition: color .4s; }
+  .row.lit .ri { color: rgb(var(--gl)); background: rgba(var(--g), .14); filter: drop-shadow(0 0 6px rgba(var(--g), .4)); }
+  .rt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .rn { font-size: 16.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rs { font-size: 13.5px; color: var(--gp-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row.lit .rs { color: #ead8cb; }
+  .chev { flex: none; color: var(--gp-faint); --mdc-icon-size: 22px; }
+  .pill { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 12px;
+    font-size: 12.5px; font-weight: 600; white-space: nowrap; --mdc-icon-size: 14px; }
+  .pill.control { color: #2a1606; background: linear-gradient(90deg, #ffa21f, var(--gp-amber)); box-shadow: 0 0 10px rgba(255, 170, 50, .35); }
+  .pill.shadow { color: var(--gp-muted); background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 235, 220, .12); }
+  .pill.ok { color: #0f2a1a; background: var(--gp-ok); }
+  .pill.bad { color: #3a0f08; background: var(--gp-bad); }
+  .pill.dim { color: var(--gp-muted); background: rgba(255, 255, 255, .07); }
+  .pill.ready { color: #ffd99a; background: rgba(255, 180, 60, .14); border: 1px solid rgba(255, 190, 90, .35); }
+  .pill.on { color: #2a1606; background: #ffd27a; }
+  .switch {
+    position: relative; flex: none; width: 54px; height: 32px; border-radius: 16px; border: 0; padding: 0; cursor: pointer;
+    transition: background .25s, box-shadow .25s; -webkit-tap-highlight-color: transparent;
+    background: rgba(255, 255, 255, .12); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .35);
+  }
+  .switch::before { content: ""; position: absolute; inset: -6px -2px; }
+  .switch::after {
+    content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #fffaf2, #f1dcc6); box-shadow: 0 1px 4px rgba(0, 0, 0, .45);
+    transition: transform .25s cubic-bezier(.3, .7, .4, 1);
+  }
+  .switch.on { background: linear-gradient(90deg, #ffa21f, var(--gp-amber) 60%, #ffc458);
+    box-shadow: 0 0 16px rgba(255, 170, 50, .45), inset 0 1px 0 rgba(255, 255, 255, .25); }
+  .switch.on::after { transform: translateX(22px); }
+  .switch[disabled] { opacity: .4; cursor: default; }
+  .set { display: flex; align-items: center; gap: 12px; padding: 12px 2px; border-top: 1px solid var(--gp-line); }
+  .set:first-child { border-top: 0; }
+  .set .si { flex: none; width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; --mdc-icon-size: 20px;
+    color: #f3d8b6; background: rgba(255, 255, 255, .06); }
+  .set .sl { flex: 1; min-width: 0; }
+  .set .sn { font-size: 15px; font-weight: 500; }
+  .set .sh { font-size: 12.5px; color: var(--gp-muted); line-height: 1.4; margin-top: 2px; }
+  .set.col { flex-wrap: wrap; }
+  .ctrl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .set.col .ctrl { width: 100%; padding-left: 46px; }
+  select, input[type="time"], input[type="text"] {
+    height: 42px; padding: 0 12px; border-radius: 13px; font-size: 15px; color: var(--gp-text); outline: none; min-width: 0;
+    background: rgba(0, 0, 0, .28); border: 1.5px solid rgba(255, 230, 210, .16); color-scheme: dark;
+  }
+  select { padding-right: 32px; appearance: none; -webkit-appearance: none; max-width: 100%;
+    background-image: linear-gradient(45deg, transparent 50%, #e9cdb6 50%), linear-gradient(135deg, #e9cdb6 50%, transparent 50%);
+    background-position: calc(100% - 17px) 18px, calc(100% - 12px) 18px; background-size: 5px 5px; background-repeat: no-repeat; }
+  select option { background: #2b1a1e; color: var(--gp-text); }
+  input[type="time"] { width: 136px; font-variant-numeric: tabular-nums; }
+  select:focus, input:focus { border-color: var(--gp-gold); }
+  .lbl { font-size: 13px; color: var(--gp-muted); }
+  .tp { display: inline-flex; align-items: center; gap: 8px; }
+  .tp .lbl { min-width: 22px; }
+  .set.col .ctrl select { flex: 1; width: 100%; }
+  .btn { height: 40px; padding: 0 16px; border-radius: 13px; border: 1px solid rgba(255, 235, 220, .14); cursor: pointer;
+    font-weight: 600; font-size: 14px; background: rgba(255, 255, 255, .08); color: var(--gp-text); white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 7px; --mdc-icon-size: 18px; -webkit-tap-highlight-color: transparent; }
+  .btn:hover { background: rgba(255, 255, 255, .12); }
+  .btn.pri { background: linear-gradient(90deg, #ffa21f, var(--gp-amber)); color: #2a1606; border-color: transparent;
+    box-shadow: 0 0 14px rgba(255, 170, 50, .30); }
+  .btn.warn { background: #c8473a; color: #fff; border-color: transparent; }
+  .btn.sm { height: 34px; padding: 0 12px; font-size: 13px; border-radius: 11px; }
+  .btn.link { background: none; border: 0; color: var(--gp-gold); padding: 0 4px; height: 30px; }
+  .btn[disabled] { opacity: .45; cursor: default; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .kv { padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, .04); border: 1px solid var(--gp-line); min-width: 0; }
+  .kv .k { font-size: 12px; color: var(--gp-faint); }
+  .kv .v { font-size: 15px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
+  .kv .v small { font-weight: 400; color: var(--gp-muted); font-size: 12px; }
+  .light { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-top: 1px solid var(--gp-line); }
+  .light:first-child { border-top: 0; }
+  .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, .14); }
+  .dot.on { background: rgb(var(--c, 255, 190, 110)); box-shadow: 0 0 10px rgb(var(--c, 255, 190, 110)); }
+  .light .ln { flex: 1; min-width: 0; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+  .tag { font-size: 11.5px; padding: 2px 7px; border-radius: 8px; background: rgba(255, 255, 255, .07); color: var(--gp-muted); white-space: nowrap; }
+  .tag.hl { background: rgba(255, 180, 60, .18); color: #ffd99a; }
+  .mood-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .mt {
+    position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 18px; min-height: 108px;
+    background:
+      radial-gradient(120% 95% at 25% 10%, color-mix(in srgb, var(--t1) 70%, transparent), transparent 72%),
+      radial-gradient(100% 100% at 100% 100%, color-mix(in srgb, var(--t2) 80%, transparent), transparent 75%),
+      rgba(255, 255, 255, .04);
+    border: 1.5px solid rgba(255, 235, 220, .10); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), 0 4px 12px rgba(0, 0, 0, .22);
+  }
+  .mt .mi { color: var(--ic); --mdc-icon-size: 30px; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ic) 55%, transparent)); }
+  .mt .mn { font-size: 15px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
+  .mt .md { font-size: 12px; color: #ead8cb; opacity: .85; }
+  .sw { display: flex; gap: 4px; flex-wrap: wrap; }
+  .sw i { width: 16px; height: 16px; border-radius: 50%; background: var(--s); box-shadow: 0 0 8px var(--s), inset 0 1px 1px rgba(255, 255, 255, .4); }
+  .sw i.off { background: transparent; box-shadow: none; border: 1.5px dashed rgba(255, 235, 220, .35); }
+  .own { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-top: 1px solid var(--gp-line); flex-wrap: wrap; }
+  .own:first-of-type { border-top: 0; }
+  .own .oi { flex: none; width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; --mdc-icon-size: 22px;
+    color: #ffb8d0; background: radial-gradient(120% 95% at 25% 10%, #93305fcc, transparent 72%), rgba(255, 255, 255, .05); }
+  .own .on { flex: 1; min-width: 120px; }
+  .own .on b { display: block; font-size: 15px; font-weight: 600; margin-bottom: 5px; overflow-wrap: anywhere; }
+  .own .acts { display: flex; gap: 6px; margin-left: auto; }
+  .own form { display: flex; gap: 8px; width: 100%; padding-left: 52px; flex-wrap: wrap; }
+  .own form input { flex: 1; min-width: 140px; }
+  .daychips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .day { width: 44px; height: 36px; border-radius: 12px; border: 1px solid var(--gp-line); background: rgba(255, 255, 255, .05);
+    color: var(--gp-muted); cursor: pointer; font-size: 13px; font-weight: 600; -webkit-tap-highlight-color: transparent; }
+  .day.on { color: #2a1606; background: #ffc458; border-color: transparent; box-shadow: 0 0 10px rgba(255, 180, 60, .35); }
+  .day[disabled] { opacity: .45; cursor: default; }
+  .day[disabled].on { color: var(--gp-muted); background: rgba(255, 255, 255, .10); box-shadow: none; }
+  .set.col .daychips { flex: 1 1 100%; }
+  .set.col .day { flex: 1 1 0; min-width: 0; width: auto; max-width: 52px; }
+  .h .pill ha-icon { --mdc-icon-size: 14px; color: inherit; }
+  .mig { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--gp-line); }
+  .mig:first-of-type { border-top: 0; }
+  .mig .top { display: flex; align-items: flex-start; gap: 10px; }
+  .mig .an { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+  .mig .an small { display: block; font-weight: 400; font-size: 12.5px; color: var(--gp-faint); margin-top: 2px; }
+  .mig .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .mig .lrn { font-size: 13px; color: var(--gp-muted); line-height: 1.45; }
+  .mig .bot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--gp-muted); }
+  .state .dot.on { --c: 255, 200, 120; }
+  .gh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .gh .ri { width: 38px; height: 38px; --mdc-icon-size: 22px; color: #f3d8b6; }
+  .gh .gn { font-size: 17px; font-weight: 600; flex: 1; min-width: 0; }
+  .gh .btn { margin-left: auto; }
+  .bar { position: relative; height: 10px; border-radius: 5px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+  .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: linear-gradient(90deg, #ffa21f, #ffd27a);
+    box-shadow: 0 0 12px rgba(255, 180, 60, .5); }
+  .bar i.good { background: linear-gradient(90deg, #4fbf86, #9fe8bf); box-shadow: 0 0 12px rgba(120, 220, 160, .45); }
+  .sum { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) auto; gap: 8px 12px; align-items: center; }
+  .sum .sn { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sum .sp { font-size: 13px; color: var(--gp-muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sum .sp b { color: var(--gp-text); font-size: 15px; }
+  .cmp { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 2px; border-top: 1px solid var(--gp-line); }
+  .cmp:first-of-type { border-top: 0; }
+  .cmp .ct { font-size: 13px; color: var(--gp-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cmp .cw { min-width: 0; }
+  .cmp .cg { font-size: 12.5px; color: var(--gp-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmp .cc { font-size: 14px; line-height: 1.4; }
+  .cmp .cc b { font-weight: 600; }
+  .roomchips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; }
+  .roomchips::-webkit-scrollbar { display: none; }
+  .rc { flex: none; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--gp-line); background: var(--gp-glass);
+    color: var(--gp-muted); cursor: pointer; font-size: 13.5px; font-weight: 500; display: inline-flex; gap: 6px; align-items: center; }
+  .rc.on { color: var(--gp-text); border-color: rgba(255, 200, 120, .5); background: rgba(255, 180, 60, .16); }
+  .rc small { color: var(--gp-faint); font-size: 12px; }
+  .empty { font-size: 14px; color: var(--gp-muted); padding: 8px 2px; line-height: 1.45; }
+  .unas { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-top: 1px solid var(--gp-line); font-size: 14.5px; }
+  .unas:first-of-type { border-top: 0; }
+  .unas code { font-size: 12px; color: var(--gp-faint); margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+  a.btn { text-decoration: none; }
+  .veil { position: fixed; inset: 0; z-index: 20; background: rgba(10, 3, 8, .62); backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px); display: flex; align-items: flex-end; justify-content: center; }
+  .veil.opening { animation: fade .18s ease; }
+  .sheet {
+    width: 100%; max-height: 92vh; overflow-y: auto; border-radius: 26px 26px 0 0; padding: 8px 16px 28px;
+    border: 1px solid rgba(255, 214, 180, .14); border-bottom: 0;
+    background:
+      radial-gradient(90% 34% at 12% 0%, rgba(var(--g), calc(.34 * var(--gi))), transparent 70%),
+      radial-gradient(120% 70% at 100% 108%, rgba(120, 38, 84, .30), transparent 62%),
+      linear-gradient(165deg, #33201f 0%, #26171c 55%, #1d1117 100%);
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, .45);
+  }
+  .opening .sheet { animation: up .22s cubic-bezier(.3, .7, .4, 1); }
+  .grab { width: 44px; height: 5px; border-radius: 3px; background: rgba(255, 235, 220, .25); margin: 4px auto 10px; }
+  .sh-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .sh-head .ri { width: 48px; height: 48px; --mdc-icon-size: 28px; }
+  .sh-head .rn { font-size: 22px; }
+  .x { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .08); cursor: pointer;
+    display: grid; place-items: center; --mdc-icon-size: 22px; margin-left: auto; }
+  .card2 { border-radius: 18px; padding: 4px 14px; background: rgba(255, 255, 255, .035); border: 1px solid var(--gp-line); margin-top: 12px; }
+  .card2 .sec { margin: 12px 0 2px; }
+  .dialog { width: min(480px, calc(100% - 32px)); margin: auto; border-radius: 24px; padding: 20px; border: 1px solid rgba(255, 214, 180, .16);
+    background: radial-gradient(90% 40% at 10% 0%, rgba(255, 170, 70, .16), transparent 70%), linear-gradient(165deg, #3a2426, #24161b);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, .5); }
+  .opening .dialog { animation: pop .18s ease; }
+  .veil.center { align-items: center; }
+  .dialog h3 { margin: 0 0 8px; font-size: 18px; }
+  .dialog p { margin: 0 0 10px; font-size: 14px; color: var(--gp-muted); line-height: 1.45; }
+  .dialog ul { margin: 0 0 12px; padding-left: 18px; font-size: 14.5px; line-height: 1.6; }
+  .dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+  .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 32px);
+    padding: 12px 16px; border-radius: 14px; background: #4a1f1b; color: #ffd8cc; border: 1px solid rgba(255, 150, 130, .35);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .4); font-size: 14px; }
+  .saved { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 31; display: inline-flex; align-items: center;
+    gap: 6px; height: 32px; padding: 0 14px; border-radius: 16px; font-size: 13.5px; font-weight: 600; color: #2a1606; --mdc-icon-size: 16px;
+    background: linear-gradient(90deg, #ffb43c, #ffd27a); box-shadow: 0 6px 20px rgba(0, 0, 0, .35), 0 0 14px rgba(255, 180, 60, .4);
+    animation: pop .18s ease; pointer-events: none; }
+  .vf { padding: 12px 0; border-top: 1px solid var(--gp-line); }
+  .hint + .vf { border-top: 0; padding-top: 4px; }
+  .vf.line { display: flex; align-items: center; gap: 12px; }
+  .vf .vt { flex: 1; min-width: 0; }
+  .vh { display: flex; align-items: baseline; gap: 8px; }
+  .vn { font-size: 15px; font-weight: 500; }
+  .vv { margin-left: auto; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: #ffe2b0; }
+  .vv.auto { color: var(--gp-muted); font-weight: 500; }
+  .vs { display: flex; align-items: center; gap: 6px; min-height: 20px; margin-top: 3px; font-size: 12.5px; color: var(--gp-faint); }
+  .vs .mine { color: #ffd99a; }
+  .vsub { font-size: 12.5px; color: var(--gp-muted); margin-top: 2px; line-height: 1.4; }
+  .rs1 { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; display: grid; place-items: center;
+    background: rgba(255, 190, 90, .16); color: var(--gp-gold); --mdc-icon-size: 15px; -webkit-tap-highlight-color: transparent; position: relative; }
+  .rs1::before { content: ""; position: absolute; inset: -8px; }
+  .stepper { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 16px;
+    background: rgba(0, 0, 0, .28); border: 1.5px solid rgba(255, 230, 210, .16); }
+  .stepper button { width: 36px; height: 34px; border-radius: 12px; border: 0; cursor: pointer; display: grid; place-items: center;
+    background: rgba(255, 255, 255, .07); --mdc-icon-size: 18px; -webkit-tap-highlight-color: transparent; }
+  .stepper button:active { background: rgba(255, 190, 90, .25); }
+  .stepper button[disabled] { opacity: .35; cursor: default; }
+  .stepper .sv { min-width: 70px; text-align: center; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: #ffe2b0; }
+  input[type="range"].rng { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 30px; margin: 6px 0 0;
+    background: transparent; cursor: pointer; --p: 50%; touch-action: pan-y; }
+  .rng::-webkit-slider-runnable-track { height: 8px; border-radius: 4px;
+    background: linear-gradient(90deg, #ffa21f, #ffd27a) 0 / var(--p) 100% no-repeat, rgba(255, 255, 255, .10); }
+  .rng::-moz-range-track { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .10); }
+  .rng::-moz-range-progress { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ffa21f, #ffd27a); }
+  .rng::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -8px; border-radius: 50%; border: 0;
+    background: radial-gradient(circle at 40% 35%, #fffaf2, #f1dcc6); box-shadow: 0 1px 4px rgba(0, 0, 0, .5), 0 0 10px rgba(255, 180, 60, .45); }
+  .rng::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; border: 0;
+    background: radial-gradient(circle at 40% 35%, #fffaf2, #f1dcc6); box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+  .rng.auto::-webkit-slider-runnable-track { background: rgba(255, 255, 255, .10); }
+  .rng.auto::-webkit-slider-thumb { opacity: .55; }
+  .rng:focus-visible { outline: 2px solid var(--gp-gold); outline-offset: 2px; border-radius: 6px; }
+  .checks { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+  .chk { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 4px; border-radius: 12px; cursor: pointer; font-size: 14.5px;
+    -webkit-tap-highlight-color: transparent; }
+  .chk input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .chk .box { flex: none; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; --mdc-icon-size: 16px; color: transparent;
+    border: 1.5px solid rgba(255, 230, 210, .3); background: rgba(0, 0, 0, .25); transition: background .2s, border-color .2s; }
+  .chk input:checked + .box { color: #2a1606; border-color: transparent; background: linear-gradient(135deg, #ffa21f, #ffd27a);
+    box-shadow: 0 0 10px rgba(255, 180, 60, .4); }
+  .chk input:focus-visible + .box { outline: 2px solid var(--gp-gold); outline-offset: 2px; }
+  .chk .cn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vfoot { display: flex; align-items: center; gap: 8px; padding: 4px 0 12px; }
+  .vfoot .lbl { flex: 1; min-width: 0; font-size: 12.5px; color: var(--gp-faint); }
+  .msg { padding: 32px 16px; color: var(--gp-muted); text-align: center; }
+  @media (min-width: 900px) {
+    .veil { align-items: center; }
+    .sheet { width: min(760px, calc(100% - 48px)); border-radius: 26px; border-bottom: 1px solid rgba(255, 214, 180, .14); max-height: 88vh; padding: 12px 22px 24px; }
+    .grab { display: none; }
+  }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes up { from { transform: translateY(40px); opacity: .4; } }
+  @keyframes pop { from { transform: scale(.96); opacity: 0; } }
+  .switch:focus-visible, .btn:focus-visible, .tab:focus-visible, button.row:focus-visible, .day:focus-visible, .rc:focus-visible {
+    outline: 2px solid var(--gp-gold); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+`;
+
+const TABS = [
+  ["rooms", "mdi:floor-plan"], ["moods", "mdi:palette-outline"], ["routines", "mdi:clock-outline"],
+  ["migration", "mdi:swap-horizontal"], ["log", "mdi:chart-timeline-variant"],
+];
+
+class GlowPilotPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._tab = "rooms";
+    this._data = null;
+    this._sheet = null; // area id of the open room sheet
+    this._dialog = null; // { title, body, list, ok, okClass, run }
+    this._rename = null; // { area, key }
+    this._confirmDel = null; // { area, key }
+    this._logRoom = null;
+    this._error = "";
+    this._sig = "";
+    this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
+    this.shadowRoot.addEventListener("change", (ev) => this._change(ev));
+    this.shadowRoot.addEventListener("input", (ev) => this._input(ev));
+    // A slider being dragged: no redraw until it is let go.
+    this.shadowRoot.addEventListener("pointerdown", (ev) => {
+      if (ev.composedPath()[0]?.dataset?.vrange) this._dragging = true;
+    });
+    const letGo = () => {
+      if (!this._dragging) return;
+      this._dragging = false;
+    };
+    window.addEventListener("pointerup", letGo);
+    window.addEventListener("pointercancel", letGo);
+    this.shadowRoot.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      this._submit(ev.target);
+    });
+    this.shadowRoot.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") this._closeOverlay();
+    });
+  }
+
+  connectedCallback() {
+    try {
+      const saved = localStorage.getItem("glow-pilot-panel-tab");
+      if (saved && TABS.some(([k]) => k === saved)) this._tab = saved;
+    } catch (err) { /* private mode */ }
+    this._timer = setInterval(() => this._hass && !document.hidden && this._load(), 20000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) {
+      this._render();
+      this._load();
+      return;
+    }
+    const menu = this.shadowRoot.querySelector("ha-menu-button");
+    if (menu) menu.hass = hass;
+    const sig = this._liveSig();
+    if (sig !== this._sig) this._render();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  set narrow(v) {
+    this._narrow = v;
+    const menu = this.shadowRoot.querySelector("ha-menu-button");
+    if (menu) menu.narrow = v;
+  }
+
+  set panel(v) {
+    this._panel = v;
+  }
+
+  set route(v) {
+    this._route = v;
+  }
+
+  get t() {
+    const lang = this._data?.language || this._hass?.locale?.language || this._hass?.language || "en";
+    return String(lang).startsWith("da") ? TEXT.da : TEXT.en;
+  }
+
+  /** What on screen depends on live states: lights, Glow Pilot's switches and the owner's automations. */
+  _liveSig() {
+    if (!this._data || !this._hass) return "";
+    const st = this._hass.states;
+    const ids = [];
+    for (const r of this._data.rooms) {
+      for (const l of r.lights) ids.push(l.entity_id);
+      ids.push(r.control_entity, r.mood_entity, r.buttons.entity, r.signals.entity);
+    }
+    for (const m of this._data.migration) ids.push(m.entity_id);
+    ids.push(this._data.house.away.entity, this._data.house.smoke.entity);
+    return ids.filter(Boolean).map((id) => {
+      const s = st[id];
+      return s ? `${s.state}|${s.attributes.brightness ?? ""}|${s.attributes.color_temp_kelvin ?? ""}|${s.attributes.hs_color ?? ""}` : "-";
+    }).join(",");
+  }
+
+  async _load() {
+    try {
+      const res = await this._hass.callWS({ type: "glow_pilot/panel" });
+      this._data = res && res.loaded !== false ? res : { loaded: false };
+      if (this._pend) this._applyPending(this._room(this._pend.area));
+    } catch (err) {
+      this._data = this._data || { loaded: false };
+      this._toast(err?.message || String(err));
+    }
+    this._render();
+  }
+
+  _toast(msg) {
+    this._error = msg;
+    clearTimeout(this._errTimer);
+    this._errTimer = setTimeout(() => {
+      this._error = "";
+      this._render();
+    }, 6000);
+    this._render();
+  }
+
+  async _service(domain, service, data) {
+    try {
+      await this._hass.callService(domain, service, data);
+    } catch (err) {
+      this._toast(err?.message || String(err));
+    }
+    await this._load();
+  }
+
+  // ---------- live helpers ----------
+
+  _state(id) {
+    return id ? this._hass.states[id] : undefined;
+  }
+
+  _isOn(id, fallback) {
+    const s = this._state(id);
+    return s ? s.state === "on" : !!fallback;
+  }
+
+  _live(room) {
+    const states = room.lights.map((l) => this._state(l.entity_id)).filter(Boolean);
+    const on = states.filter((s) => s.state === "on");
+    const mode = room.control_entity ? (this._isOn(room.control_entity) ? "control" : "shadow") : room.mode;
+    const ms = this._state(room.mood_entity);
+    const moodKey = ms ? (ms.state !== "none" ? ms.state : null) : room.mood;
+    const mood = room.moods.find((m) => m.key === moodKey);
+    return { on: on.length, total: room.lights.length, glow: glowOf(on), mode, mood: mood ? mood.name : moodKey };
+  }
+
+  _room(id) {
+    return this._data?.rooms?.find((r) => r.area_id === id);
+  }
+
+  _name(id) {
+    return this._state(id)?.attributes?.friendly_name || id;
+  }
+
+  // ---------- render ----------
+
+  _render(mine = false) {
+    if (!this._hass) return;
+    const t = this.t;
+    const keepScroll = this.shadowRoot.querySelector(".scroller")?.scrollTop || 0;
+    const keepSheet = this.shadowRoot.querySelector(".sheet")?.scrollTop || 0;
+    const active = this.shadowRoot.activeElement;
+    const typing = active && this.shadowRoot.contains(active) && (active.tagName === "SELECT"
+      || (active.tagName === "INPUT" && active.type !== "range" && active.type !== "checkbox"));
+    // Don't redraw under a finger that is typing, picking or dragging a slider, nor over edits that aren't saved yet
+    // (unless the redraw is for that very edit).
+    if (this._data && (typing || this._dragging || (this._pend && !mine))) {
+      clearTimeout(this._deferred);
+      this._deferred = setTimeout(() => this._render(), 800);
+      return;
+    }
+    this._sig = this._liveSig();
+    if (this._shown) {
+      const open = new Set([this._sheet ? "sheet:" + this._sheet : null, this._dialog ? "dialog:" + this._dialog.title : null]);
+      for (const k of [...this._shown]) if (!open.has(k)) this._shown.delete(k);
+    }
+    const d = this._data;
+    let body;
+    let sub = "";
+    if (!d) body = `<div class="msg">${esc(t.loading)}</div>`;
+    else if (!d.loaded) body = `<div class="msg">${esc(t.notLoaded)}</div>`;
+    else {
+      const lives = d.rooms.map((r) => this._live(r));
+      sub = t.inControl(lives.filter((l) => l.mode === "control").length, d.rooms.length);
+      body = this[`_${this._tab}`]();
+    }
+    const counts = d?.loaded ? {
+      rooms: d.rooms.length, moods: d.rooms.reduce((a, r) => a + r.own_moods.length, 0) || "",
+      migration: d.migration.filter((m) => !m.covered && m.state === "on").length || "", routines: "", log: "",
+    } : {};
+    const menu = customElements.get("ha-menu-button") ? "<ha-menu-button></ha-menu-button>" : "";
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style>
+      <div class="scroller">
+        <div class="toolbar">${menu}<div class="brand"><span class="logo"><ha-icon icon="mdi:lightbulb-auto"></ha-icon></span><span class="tt">${esc(t.title)}</span></div>
+          <span class="st">${esc(sub)}</span></div>
+        ${d?.loaded ? `<nav class="tabs" role="tablist"><div class="tabs-in">${TABS.map(([k, icon]) => `<button class="tab ${this._tab === k ? "on" : ""}" role="tab" aria-selected="${this._tab === k}" data-tab="${k}"><ha-icon icon="${icon}"></ha-icon><span class="tl">${esc(t.tabs[k])}</span>${counts[k] ? `<span class="n">${counts[k]}</span>` : ""}</button>`).join("")}</div></nav>` : ""}
+        <div class="content">${body}</div>
+        ${d?.loaded && this._tab === "rooms" ? `<clahen86-kofi name="Glow Pilot" lang="${esc(String(d.language || this._hass?.language || "en").slice(0, 2))}"></clahen86-kofi>` : ""}
+      </div>
+      ${this._sheet && d?.loaded ? this._sheetHtml() : ""}
+      ${this._dialog ? this._dialogHtml() : ""}
+      ${this._error ? `<div class="toast" role="alert">${esc(this._error)}</div>` : ""}
+      ${this._savedAt && Date.now() - this._savedAt < 1600 && !this._error ? `<div class="saved" role="status"><ha-icon icon="mdi:check"></ha-icon>${esc(t.saved)}</div>` : ""}`;
+    const m = this.shadowRoot.querySelector("ha-menu-button");
+    if (m) {
+      m.hass = this._hass;
+      m.narrow = this._narrow;
+    }
+    const sc = this.shadowRoot.querySelector(".scroller");
+    if (sc) sc.scrollTop = keepScroll;
+    const sh = this.shadowRoot.querySelector(".sheet");
+    if (sh) sh.scrollTop = keepSheet;
+  }
+
+  _modePill(mode) {
+    const t = this.t;
+    return `<span class="pill ${mode}">${mode === "control" ? `<ha-icon icon="mdi:lightbulb-auto"></ha-icon>${esc(t.control)}` : `<ha-icon icon="mdi:eye-outline"></ha-icon>${esc(t.shadow)}`}</span>`;
+  }
+
+  // ----- 1. rooms -----
+
+  _rooms() {
+    const t = this.t;
+    const d = this._data;
+    const hn = d.house.night;
+    const night = `<div class="glass">
+      <div class="h"><ha-icon icon="mdi:weather-night"></ha-icon>${esc(t.houseNight)}</div>
+      <div class="hint">${esc(t.houseNightHint)}</div>
+      <div class="ctrl"><span class="tp"><span class="lbl">${esc(t.from)}</span><input type="time" data-house-night="start" value="${esc(hn.start)}" aria-label="${esc(t.houseNight)} ${esc(t.from)}"></span>
+        <span class="tp"><span class="lbl">${esc(t.to)}</span><input type="time" data-house-night="end" value="${esc(hn.end)}" aria-label="${esc(t.houseNight)} ${esc(t.to)}"></span>
+        ${hn.set ? `<button class="btn sm" data-act="house-night-reset">${esc(t.reset)}</button>` : ""}</div>
+      <div class="hint" style="margin-top:12px">${esc(t.nightColour)}</div>
+      <div class="ctrl" role="radiogroup" aria-label="${esc(t.nightColour)}">${[["amber", "#ffb020"], ["red", "#ff3b30"], ["warm", "#ffd9a0"]].map(([k, c]) =>
+        `<button class="btn sm ${d.house.night_colour === k ? "on" : ""}" role="radio" aria-checked="${d.house.night_colour === k}" data-act="night-colour" data-colour="${k}" style="${d.house.night_colour === k ? `border-color:${c};box-shadow:0 0 12px -2px ${c}` : ""}"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c};margin-right:6px;vertical-align:-1px;box-shadow:0 0 8px ${c}"></span>${esc(t.nightColours[k])}</button>`).join("")}</div>
+    </div>`;
+    const rows = d.rooms.map((r) => {
+      const l = this._live(r);
+      const icon = ROOM_ICON[r.room_type] || ROOM_ICON.other;
+      const state = l.on ? (l.on === l.total ? t.nOn(l.on, l.total) : t.nOn(l.on, l.total)) : t.off;
+      const sub = [l.mood && l.on ? l.mood : null, state].filter(Boolean).join(" · ");
+      return `<button class="row ${l.on ? "lit" : ""}" style="${glowVars(l.glow)}" data-open="${esc(r.area_id)}">
+        <span class="ri"><ha-icon icon="${icon}"></ha-icon></span>
+        <span class="rt"><span class="rn">${esc(r.name)}</span><span class="rs">${esc(sub)}</span></span>
+        ${this._modePill(l.mode)}<ha-icon class="chev" icon="mdi:chevron-right"></ha-icon></button>`;
+    });
+    const half = Math.ceil(rows.length / 2);
+    const lit = d.rooms.filter((r) => this._live(r).on).length;
+    const unas = d.unassigned.length ? `<div class="glass">
+      <div class="h"><ha-icon icon="mdi:lightbulb-question-outline"></ha-icon>${esc(t.unassigned)}<span class="r pill dim">${d.unassigned.length}</span></div>
+      <div class="hint">${esc(t.unassignedHint)}</div>
+      <div class="list">${d.unassigned.map((u) => `<div class="unas"><span class="dot ${this._isOn(u.entity_id) ? "on" : ""}"></span>${esc(u.name)}<code>${esc(u.entity_id)}</code></div>`).join("")}</div>
+      <div style="margin-top:10px"><a class="btn sm" href="/config/areas" target="_top"><ha-icon icon="mdi:sofa-outline"></ha-icon>${esc(t.openAreas)}</a></div>
+    </div>` : "";
+    return `${night}
+      <div class="sec">${esc(t.roomsOn(lit, d.rooms.length))}</div>
+      <div class="cols"><div class="list">${rows.slice(0, half).join("")}</div><div class="list">${rows.slice(half).join("")}</div></div>
+      ${unas}`;
+  }
+
+  _sheetHtml() {
+    const t = this.t;
+    const r = this._room(this._sheet);
+    if (!r) return "";
+    const l = this._live(r);
+    const icon = ROOM_ICON[r.room_type] || ROOM_ICON.other;
+    const ctl = l.mode === "control";
+    const sw = (on, attrs, disabled) => `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" ${attrs} ${disabled ? "disabled" : ""}></button>`;
+    const detected = t.types[r.room_type] || r.room_type;
+    const typeSel = `<select data-room-type="${esc(r.area_id)}" aria-label="${esc(t.roomType)}">
+      <option value="auto" ${r.room_type_set ? "" : "selected"}>${esc(r.room_type_set ? t.auto("") : t.auto(`${detected}, ${t.typeSrc[r.room_type_source] || r.room_type_source}`))}</option>
+      ${ROOM_TYPES.map((k) => `<option value="${k}" ${r.room_type_set && r.room_type === k ? "selected" : ""}>${esc(t.types[k])}</option>`).join("")}</select>`;
+    const colour = r.lights.filter((x) => x.caps.includes("color"));
+    const lampName = r.signals.lamp ? (r.lights.find((x) => x.entity_id === r.signals.lamp)?.name || r.signals.lamp) : "";
+    const lampSel = colour.length ? `<select data-lamp="${esc(r.area_id)}" aria-label="${esc(t.lamp)}">
+      <option value="" ${r.signals.lamp_set ? "" : "selected"}>${esc(t.lampAuto(r.signals.lamp_set ? "" : lampName))}</option>
+      ${colour.map((x) => `<option value="${esc(x.entity_id)}" ${r.signals.lamp_set && r.signals.lamp === x.entity_id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`
+      : `<span class="lbl">${esc(t.noColour)}</span>`;
+    const lights = r.lights.map((x) => {
+      const s = this._state(x.entity_id);
+      const on = s?.state === "on";
+      const rgb = on ? (lightRgb(s.attributes || {}) || AMBER) : null;
+      return `<div class="light"><span class="dot ${on ? "on" : ""}" ${rgb ? `style="--c:${vivid(rgb).join(",")}"` : ""}></span>
+        <span class="ln">${esc(x.name)}</span><span class="tags">
+        ${x.auto_on ? `<span class="tag hl">${esc(t.autoOnTag)}</span>` : ""}${x.signal_lamp ? `<span class="tag hl">${esc(t.lampTag)}</span>` : ""}
+        ${x.caps.filter((c) => c !== "onoff" || x.caps.length === 1).map((c) => `<span class="tag">${esc(t.caps[c] || c)}</span>`).join("")}</span></div>`;
+    }).join("");
+    return `<div class="veil${this._opening("sheet:" + this._sheet)}" data-veil="1"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(r.name)}" style="${glowVars(l.glow)}">
+      <div class="grab"></div>
+      <div class="sh-head"><span class="ri" style="color:#f3d8b6"><ha-icon icon="${icon}"></ha-icon></span>
+        <span class="rt"><span class="rn">${esc(r.name)}</span><span class="rs">${esc(l.on ? t.nOn(l.on, l.total) : t.off)}${l.mood && l.on ? ` · ${esc(l.mood)}` : ""}</span></span>
+        <button class="x" data-act="close" aria-label="${esc(t.close)}"><ha-icon icon="mdi:close"></ha-icon></button></div>
+      <div class="card2">
+        <div class="set"><span class="si"><ha-icon icon="mdi:lightbulb-auto"></ha-icon></span><span class="sl"><div class="sn">${esc(t.controlRow)}</div><div class="sh">${esc(t.controlHint)}</div></span>
+          ${sw(ctl, `data-toggle="${esc(r.control_entity || "")}"`, !r.control_entity)}</div>
+        ${r.buttons.available ? `<div class="set"><span class="si"><ha-icon icon="mdi:gesture-tap-button"></ha-icon></span><span class="sl"><div class="sn">${esc(t.buttonsRow)}</div><div class="sh">${esc(t.buttonsHint)}</div></span>
+          ${sw(this._isOn(r.buttons.entity, r.buttons.on) || ctl, `data-toggle="${esc(r.buttons.entity || "")}"`, !r.buttons.entity || ctl)}</div>` : ""}
+        ${r.signals.available ? `<div class="set"><span class="si"><ha-icon icon="mdi:lightbulb-alert"></ha-icon></span><span class="sl"><div class="sn">${esc(t.signalsRow)}</div><div class="sh">${esc(t.signalsHint)}</div></span>
+          ${sw(this._isOn(r.signals.entity, r.signals.on) || ctl, `data-toggle="${esc(r.signals.entity || "")}"`, !r.signals.entity || ctl)}</div>` : ""}
+      </div>
+      <div class="card2">
+        <div class="set col"><span class="si"><ha-icon icon="mdi:home-variant-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.roomType)}</div></span>
+          <div class="ctrl">${typeSel}</div></div>
+        <div class="set col"><span class="si"><ha-icon icon="mdi:weather-night"></ha-icon></span><span class="sl"><div class="sn">${esc(t.night)}</div>
+          <div class="sh">${esc(t.nightHint(t.nightSrc[r.night.source] || r.night.source))}</div></span>
+          <div class="ctrl"><span class="tp"><span class="lbl">${esc(t.from)}</span><input type="time" data-night="start" data-area="${esc(r.area_id)}" value="${esc(r.night.start)}" aria-label="${esc(t.night)} ${esc(t.from)}"></span>
+            <span class="tp"><span class="lbl">${esc(t.to)}</span><input type="time" data-night="end" data-area="${esc(r.area_id)}" value="${esc(r.night.end)}" aria-label="${esc(t.night)} ${esc(t.to)}"></span>
+            ${r.night.set ? `<button class="btn sm" data-act="night-reset" data-area="${esc(r.area_id)}">${esc(t.useHouse)}</button>` : ""}</div></div>
+        <div class="set col"><span class="si"><ha-icon icon="mdi:palette-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.lamp)}</div></span>
+          <div class="ctrl">${lampSel}</div></div>
+      </div>
+      ${this._settingsCard(r)}
+      <div class="card2"><div class="sec">${esc(t.lights)}</div>${lights}</div>
+    </div></div>`;
+  }
+
+  // ----- room settings: own > learned > default -----
+
+  _fmt(key, v, r) {
+    const t = this.t;
+    const num = (x) => (this.t === TEXT.da ? String(x).replace(".", ",") : String(x));
+    if (key === "timeout_min") return t.minutes(v);
+    if (key === "lux_below") return `${num(Math.round(v))} lx`;
+    if (key === "day_pct" && v == null) return t.followsSun;
+    if (key === "warn") return v ? t.onV : t.offV;
+    if (key === "humidity_hold_above") return v === false || v == null ? t.offV : `${num(v)} %`;
+    if (key === "auto_on_lights") {
+      if (!v.length) return t.noneV;
+      if (v.length === r.lights.length && r.lights.length > 1) return t.allLights;
+      return v.map((e) => r.lights.find((x) => x.entity_id === e)?.name || e).join(", ");
+    }
+    return `${num(v)} %`;
+  }
+
+  /** The faint line under a field: what it falls back to, and ↺ when it is your own value. */
+  _vsub(r, key, extra) {
+    const t = this.t;
+    const v = r.values[key];
+    const base = v.learned != null ? t.learnedX(this._fmt(key, v.learned, r)) : t.defaultX(this._fmt(key, v.default, r));
+    const own = v.source === "own";
+    return `<div class="vs">${extra ? `<span>${esc(extra)}</span><span>·</span>` : ""}<span>${esc(base)}</span>
+      ${own ? `<button class="rs1" data-vreset="${key}" data-area="${esc(r.area_id)}" title="${esc(t.resetOne)}" aria-label="${esc(t.resetOne)}"><ha-icon icon="mdi:restore"></ha-icon></button>` : ""}</div>`;
+  }
+
+  _settingsCard(r) {
+    const t = this.t;
+    const V = r.values;
+    if (!V) return "";
+    const a = esc(r.area_id);
+    const hasLux = (r.learned.lux_sensors || []).length > 0;
+    const hum = r.learned.humidity_sensors || [];
+    const pct = (v) => Math.max(0, Math.min(100, v));
+    const stepper = (key, cur, lo, hi) => `<span class="stepper">
+        <button data-vstep="${key}" data-d="-1" data-area="${a}" aria-label="${esc(t.less)}" ${cur <= lo ? "disabled" : ""}><ha-icon icon="mdi:minus"></ha-icon></button>
+        <span class="sv" data-vv="${key}">${esc(this._fmt(key, cur, r))}</span>
+        <button data-vstep="${key}" data-d="1" data-area="${a}" aria-label="${esc(t.more)}" ${cur >= hi ? "disabled" : ""}><ha-icon icon="mdi:plus"></ha-icon></button></span>`;
+    const stepRow = (key, lo, hi) => `<div class="vf line"><div class="vt"><div class="vn">${esc(t.v[key])}</div>${this._vsub(r, key)}</div>
+        ${stepper(key, V[key].value, lo, hi)}</div>`;
+    const slider = (key) => {
+      const v = V[key].value;
+      const auto = v == null;
+      const shown = auto ? 100 : v;
+      return `<div class="vf"><div class="vh"><span class="vn">${esc(t.v[key])}</span><span class="vv ${auto ? "auto" : ""}" data-vv="${key}">${esc(this._fmt(key, v, r))}</span></div>
+        <input type="range" class="rng ${auto ? "auto" : ""}" min="1" max="100" step="1" value="${shown}" style="--p:${pct(shown)}%" data-vrange="${key}" data-area="${a}" aria-label="${esc(t.v[key])}">
+        ${this._vsub(r, key)}</div>`;
+    };
+    const toggle = (key, on, hint, extra = "") => `<div class="vf"><div class="vf line" style="padding:0;border:0"><div class="vt"><div class="vn">${esc(t.v[key])}</div>
+        ${hint ? `<div class="vsub">${esc(hint)}</div>` : ""}</div>
+        <button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(t.v[key])}" data-vtoggle="${key}" data-area="${a}"></button></div>
+        ${extra}${this._vsub(r, key)}</div>`;
+    const warnPct = r.learned.warn_dim?.brightness_pct ?? 5;
+    const humV = V.humidity_hold_above.value;
+    const humOn = humV !== false && humV != null;
+    const humName = hum.length === 1 ? (this._name(hum[0]) || hum[0]) : hum.map((x) => this._name(x)).join(", ");
+    const humExtra = humOn ? `<div class="vf line" style="padding:8px 0 0;border:0"><div class="vt vsub">${esc(t.humHint(humName))}</div>${stepper("humidity_hold_above", humV, 30, 99)}</div>` : "";
+    const auto = V.auto_on_lights.value;
+    const checks = `<div class="checks">${r.lights.map((x) => `<label class="chk"><input type="checkbox" data-vlight="${esc(x.entity_id)}" data-area="${a}" ${auto.includes(x.entity_id) ? "checked" : ""}>
+        <span class="box"><ha-icon icon="mdi:check-bold"></ha-icon></span><span class="cn">${esc(x.name)}</span></label>`).join("")}</div>`;
+    const anyOwn = Object.values(V).some((x) => x.source === "own");
+    const lamp = r.learned.lamp_lux != null ? t.lampLuxInfo(Math.round(r.learned.lamp_lux)) : "";
+    return `<div class="card2"><div class="sec">${esc(t.settings)}</div><div class="hint">${esc(t.settingsHint)}</div>
+      ${stepRow("timeout_min", 1, 120)}
+      ${hasLux ? stepRow("lux_below", 5, 1000) : ""}
+      ${slider("max_pct")}${slider("day_pct")}${slider("min_pct")}${slider("night_pct")}
+      ${toggle("warn", !!V.warn.value, V.warn.value ? t.warnHint(warnPct) : "")}
+      ${hum.length || V.humidity_hold_above.learned != null ? toggle("humidity_hold_above", humOn, "", humExtra) : ""}
+      <div class="vf"><div class="vn">${esc(t.v.auto_on_lights)}</div>${checks}${this._vsub(r, "auto_on_lights")}</div>
+      ${anyOwn || lamp ? `<div class="vfoot"><span class="lbl">${esc(lamp)}</span>${anyOwn ? `<button class="btn sm" data-act="vreset-all" data-area="${a}"><ha-icon icon="mdi:restore"></ha-icon>${esc(t.resetAll)}</button>` : ""}</div>` : ""}
+    </div>`;
+  }
+
+  /** Remember an edit, show it at once and save it a moment later (several quick edits go in one call). */
+  _queueValue(area, key, value, redraw = true) {
+    const r = this._room(area);
+    if (!r?.values?.[key]) return;
+    if (!this._pend || this._pend.area !== area) {
+      if (this._pend) this._flush();
+      this._pend = { area, vals: {} };
+    }
+    this._pend.vals[key] = value;
+    this._applyPending(r);
+    clearTimeout(this._pendTimer);
+    this._pendTimer = setTimeout(() => this._flush(), 700);
+    if (redraw) this._render(true);
+  }
+
+  /** Show edits that are not saved yet (also over a fresh payload from the server). */
+  _applyPending(r) {
+    if (!this._pend || !r || r.area_id !== this._pend.area || !r.values) return;
+    for (const [k, val] of Object.entries(this._pend.vals)) {
+      const v = r.values[k];
+      if (!v) continue;
+      if (val === null) {
+        v.value = v.learned != null ? v.learned : v.default;
+        v.source = v.learned != null ? "learned" : "default";
+      } else {
+        v.value = val;
+        v.source = "own";
+      }
+    }
+  }
+
+  async _flush() {
+    clearTimeout(this._pendTimer);
+    const p = this._pend;
+    this._pend = null;
+    if (!p || !Object.keys(p.vals).length) return;
+    try {
+      await this._hass.callService("glow_pilot", "set_room_values", { area_id: p.area, ...p.vals });
+      this._savedAt = Date.now();
+      clearTimeout(this._savedTimer);
+      this._savedTimer = setTimeout(() => this._render(true), 1700);
+    } catch (err) {
+      this._toast(err?.message || String(err));
+    }
+    await this._load();
+  }
+
+  _stepValue(key, cur, dir) {
+    if (key === "timeout_min") {
+      const step = cur < 5 || (cur === 5 && dir < 0) ? 0.5 : cur < 30 || (cur === 30 && dir < 0) ? 1 : 5;
+      return Math.max(1, Math.min(120, Math.round((cur + dir * step) / step) * step));
+    }
+    if (key === "lux_below") {
+      const step = cur < 50 || (cur === 50 && dir < 0) ? 5 : cur < 200 || (cur === 200 && dir < 0) ? 10 : 50;
+      return Math.max(5, Math.min(1000, Math.round((cur + dir * step) / step) * step));
+    }
+    return Math.max(30, Math.min(99, Math.round(cur) + dir * 5)); // humidity
+  }
+
+  // ----- 2. moods -----
+
+  _swatches(list) {
+    return `<span class="sw">${list.map((s) => {
+      const c = swatchCss(s);
+      return c ? `<i style="--s:${c}"></i>` : `<i class="off"></i>`;
+    }).join("")}</span>`;
+  }
+
+  _moods() {
+    const t = this.t;
+    const d = this._data;
+    const built = d.builtin_moods.map((m) => {
+      const look = MOOD_LOOK[m.key] || { icon: m.icon, t1: m.accent, t2: "#2a1a22", ic: "#fff1e0" };
+      const pct = m.pct[0] === m.pct[1] ? `${m.pct[0]} %` : `${m.pct[0]}–${m.pct[1]} %`;
+      const k = m.kelvin[0] === m.kelvin[1] ? `${m.kelvin[0]} K` : `${m.kelvin[0]}–${m.kelvin[1]} K`;
+      return `<div class="mt" style="--t1:${look.t1};--t2:${look.t2};--ic:${look.ic}">
+        <span class="mi"><ha-icon icon="${esc(look.icon)}"></ha-icon></span><span class="mn">${esc(m.name)}</span>
+        <span class="md">${esc(pct)} · ${esc(k)}</span>${this._swatches(m.swatches)}</div>`;
+    }).join("");
+    const rooms = d.rooms.filter((r) => r.own_moods.length).map((r) => {
+      const own = r.own_moods.map((m) => {
+        const editing = this._rename && this._rename.area === r.area_id && this._rename.key === m.key;
+        const deleting = this._confirmDel && this._confirmDel.area === r.area_id && this._confirmDel.key === m.key;
+        let acts = `<span class="acts"><button class="btn sm" data-rename="${esc(m.key)}" data-area="${esc(r.area_id)}"><ha-icon icon="mdi:pencil-outline"></ha-icon>${esc(t.rename)}</button>
+          <button class="btn sm" data-delmood="${esc(m.key)}" data-area="${esc(r.area_id)}" aria-label="${esc(t.del)} ${esc(m.name)}"><ha-icon icon="mdi:trash-can-outline"></ha-icon></button></span>`;
+        if (deleting) {
+          acts = `<span class="acts"><span class="lbl" style="align-self:center">${esc(t.delQ(m.name))}</span>
+            <button class="btn sm warn" data-act="del-yes">${esc(t.del)}</button><button class="btn sm" data-act="del-no">${esc(t.cancel)}</button></span>`;
+        }
+        return `<div class="own"><span class="oi"><ha-icon icon="${OWN_LOOK.icon}"></ha-icon></span>
+          <span class="on"><b>${esc(m.name)}</b>${this._swatches(m.swatches)}</span>${editing ? "" : acts}
+          ${editing ? `<form data-form="rename"><input type="text" name="name" maxlength="40" value="${esc(m.name)}" aria-label="${esc(t.newName)}" autocomplete="off">
+            <button class="btn sm pri" type="submit">${esc(t.save)}</button><button class="btn sm" type="button" data-act="rename-cancel">${esc(t.cancel)}</button></form>` : ""}</div>`;
+      }).join("");
+      const icon = ROOM_ICON[r.room_type] || ROOM_ICON.other;
+      return `<div class="glass"><div class="h"><ha-icon icon="${icon}"></ha-icon>${esc(r.name)}<span class="r pill dim">${r.own_moods.length}</span></div>
+        ${own}</div>`;
+    });
+    const none = d.rooms.filter((r) => !r.own_moods.length);
+    if (none.length) {
+      rooms.push(`<div class="glass"><div class="h"><ha-icon icon="mdi:star-four-points-outline"></ha-icon>${esc(t.noOwnTitle)}</div>
+        <div class="hint" style="margin-bottom:8px">${esc(t.noOwn)}</div>
+        <div class="roomchips" style="flex-wrap:wrap">${none.map((r) => `<span class="rc"><ha-icon icon="${ROOM_ICON[r.room_type] || ROOM_ICON.other}" style="--mdc-icon-size:16px"></ha-icon>${esc(r.name)}</span>`).join("")}</div></div>`);
+    }
+    const half = Math.ceil(rooms.length / 2);
+    return `<div class="glass"><div class="h"><ha-icon icon="mdi:palette-outline"></ha-icon>${esc(t.builtIn)}</div>
+        <div class="hint">${esc(t.builtInHint)}</div><div class="mood-grid">${built}</div></div>
+      <div class="sec">${esc(t.ownMoods)}</div>
+      <div class="cols"><div class="list">${rooms.slice(0, half).join("")}</div><div class="list">${rooms.slice(half).join("")}</div></div>`;
+  }
+
+  // ----- 3. routines -----
+
+  _routines() {
+    const t = this.t;
+    const d = this._data;
+    const h = d.house;
+    const sw = (on, attrs, disabled) => `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" ${attrs} ${disabled ? "disabled" : ""}></button>`;
+    const awayOn = this._isOn(h.away.entity, h.away.on);
+    const smokeOn = this._isOn(h.smoke.entity, h.smoke.on);
+    const house = `<div class="glass"><div class="h"><ha-icon icon="mdi:home-outline"></ha-icon>${esc(t.house)}</div>
+      <div class="set"><span class="si"><ha-icon icon="mdi:home-export-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.away)}</div>
+        <div class="sh">${esc(t.awayHint(h.away.rooms.join(", ")))}${h.away.rooms.length ? "" : ` ${esc(t.awayNone)}`}${h.away.running ? ` · ${esc(t.awayNow(this._name(h.away.running)))}` : ""}</div></span>
+        ${sw(awayOn, `data-toggle="${esc(h.away.entity || "")}"`, !h.away.entity)}</div>
+      <div class="set"><span class="si"><ha-icon icon="mdi:smoke-detector-variant-alert"></ha-icon></span><span class="sl"><div class="sn">${esc(t.smoke)}</div>
+        <div class="sh">${esc(t.smokeHint(h.smoke.sensors))}</div></span>
+        ${sw(smokeOn, `data-toggle="${esc(h.smoke.entity || "")}"`, !h.smoke.entity)}</div></div>`;
+    const rooms = d.rooms.map((r) => {
+      const w = r.wakeup;
+      const days = w ? w.days : ["mon", "tue", "wed", "thu", "fri"];
+      const wake = `<div class="set col"><span class="si"><ha-icon icon="mdi:weather-sunset-up"></ha-icon></span>
+        <span class="sl"><div class="sn">${esc(t.wakeup)}</div><div class="sh">${esc(t.wakeupHint)} ${esc(w ? w.time : "06:30")}</div></span>
+        ${sw(!!w, `data-wake="${esc(r.area_id)}"`)}
+        <div class="ctrl"><input type="time" data-wake-time="${esc(r.area_id)}" value="${esc(w ? w.time : "06:30")}" ${w ? "" : "disabled"} aria-label="${esc(t.wakeup)}">
+          <span class="daychips">${DAYS.map((k, i) => `<button class="day ${days.includes(k) ? "on" : ""}" data-day="${k}" data-area="${esc(r.area_id)}" ${w ? "" : "disabled"} aria-pressed="${days.includes(k)}">${esc(t.days[i])}</button>`).join("")}</span></div></div>`;
+      const b = r.bedtime;
+      const bed = b ? `<div class="set col"><span class="si"><ha-icon icon="mdi:weather-night"></ha-icon></span>
+        <span class="sl"><div class="sn">${esc(t.bedtime)}</div><div class="sh">${esc(t.bedtimeHint(b))} · ${esc(t.learnedFrom(b.from))}</div></span>
+        ${sw(b.enabled, `data-bed="${esc(r.area_id)}"`)}
+        <div class="ctrl"><input type="time" data-bed-time="${esc(r.area_id)}" value="${esc(b.start)}" ${b.enabled ? "" : "disabled"} aria-label="${esc(t.bedtime)}">
+          ${b.moved ? `<button class="btn sm" data-act="bed-reset" data-area="${esc(r.area_id)}">${esc(t.backToLearned(b.learned_start))}</button>` : ""}</div></div>` : "";
+      const tv = r.tv.length ? `<div class="set"><span class="si"><ha-icon icon="mdi:television"></ha-icon></span><span class="sl"><div class="sn">${esc(t.tv)}</div>
+        <div class="sh">${esc(t.tvHint)}</div></span></div>` : "";
+      const icon = ROOM_ICON[r.room_type] || ROOM_ICON.other;
+      return `<div class="glass"><div class="h"><ha-icon icon="${icon}"></ha-icon>${esc(r.name)}<span class="r">${this._modePill(this._live(r).mode)}</span></div>
+        ${bed}${tv}${wake}</div>`;
+    });
+    const half = Math.ceil(rooms.length / 2);
+    return `${house}<div class="cols"><div class="list">${rooms.slice(0, half).join("")}</div><div class="list">${rooms.slice(half).join("")}</div></div>`;
+  }
+
+  // ----- 4. migration -----
+
+  _learnedText(l) {
+    const t = this.t;
+    if (!l) return "";
+    const out = [];
+    if (l.timeout_min != null) out.push(`${t.timeout.toLowerCase()} ${t.minutes(l.timeout_min)}`);
+    if (l.max_pct != null) out.push(`${t.maxPct.toLowerCase()} ${l.max_pct} %`);
+    if (l.lux_below != null) out.push(`${t.luxBelow.toLowerCase()} ${l.lux_below} lx`);
+    if (l.night_pct != null) out.push(`${t.night.toLowerCase()} ${l.night_pct} %`);
+    if (l.night) out.push(`${t.night.toLowerCase()} ${l.night}`);
+    if (l.warn_dim) out.push(`${t.warnDim.toLowerCase()} ${l.warn_dim.brightness_pct} %`);
+    if (l.humidity_hold) out.push(`${t.humidity.toLowerCase()} ${Object.values(l.humidity_hold).join("/")} %`);
+    return out.join(" · ");
+  }
+
+  _migRow(m, here) {
+    const t = this.t;
+    const s = this._state(m.entity_id);
+    const state = s ? s.state : m.state;
+    const on = state === "on";
+    const others = m.areas.filter((a) => a.area_id !== here).map((a) => a.name);
+    const kinds = m.kinds.map((k) => {
+      const ok = m.covered_by[k];
+      return `<span class="pill ${ok ? "ok" : "dim"}"><ha-icon icon="${KIND_ICON[k]}"></ha-icon>${esc(t.kinds[k])}</span>`;
+    }).join("");
+    const learned = this._learnedText(m.learned[here] || Object.values(m.learned)[0]);
+    const cov = m.kinds.length
+      ? (m.covered ? `<span class="pill ok"><ha-icon icon="mdi:check"></ha-icon>${esc(t.covered)}</span>`
+        : m.covered_after_switch ? `<span class="pill ready"><ha-icon icon="mdi:swap-horizontal"></ha-icon>${esc(t.readyToSwitch)}</span>`
+        : `<span class="pill dim"><ha-icon icon="mdi:timer-sand"></ha-icon>${esc(t.notCovered)}</span>`)
+      : `<span class="pill bad"><ha-icon icon="mdi:alert-outline"></ha-icon>${esc(t.reasons[m.reason] || t.reasons.other)}</span>`;
+    const btn = m.entity_id
+      ? `<button class="btn sm ${on && m.covered ? "pri" : ""}" data-auto="${esc(m.entity_id)}" data-alias="${esc(m.alias)}" data-to="${on ? "off" : "on"}">
+          <ha-icon icon="${on ? "mdi:power" : "mdi:play"}"></ha-icon>${esc(on ? t.turnOff : t.turnOn)}</button>` : "";
+    return `<div class="mig"><div class="top"><div class="an">${esc(m.alias)}${others.length ? `<small>${esc(t.alsoIn(others.join(", ")))}</small>` : ""}</div>
+        <span class="state"><span class="dot ${on ? "on" : ""}"></span>${esc(m.entity_id ? (on ? t.stateOn : t.stateOff) : t.notFound)}</span></div>
+      <div class="meta">${kinds}${cov}</div>
+      ${learned ? `<div class="lrn">${esc(learned)}</div>` : ""}
+      ${btn ? `<div class="bot">${btn}</div>` : ""}</div>`;
+  }
+
+  _migration() {
+    const t = this.t;
+    const d = this._data;
+    const groups = new Map();
+    for (const r of d.rooms) groups.set(r.area_id, []);
+    const loose = [];
+    for (const m of d.migration) {
+      const first = m.areas.find((a) => groups.has(a.area_id));
+      if (first) groups.get(first.area_id).push(m);
+      else loose.push(m);
+    }
+    const cards = [];
+    for (const r of d.rooms) {
+      const rows = groups.get(r.area_id);
+      if (!rows.length) continue;
+      const l = this._live(r);
+      const icon = ROOM_ICON[r.room_type] || ROOM_ICON.other;
+      const shadow = l.mode !== "control";
+      cards.push(`<div class="glass"><div class="gh"><span class="ri"><ha-icon icon="${icon}"></ha-icon></span><span class="gn">${esc(r.name)}</span>${this._modePill(l.mode)}</div>
+        ${r.agreement.n ? `<div class="hint">${esc(t.agreement)}: ${r.agreement.pct} % · ${esc(t.agreeOf(r.agreement.agree, r.agreement.n))}</div>` : ""}
+        ${rows.map((m) => this._migRow(m, r.area_id)).join("")}
+        <div class="bot" style="margin-top:6px">${shadow
+          ? `<button class="btn pri" data-switch-over="${esc(r.area_id)}"><ha-icon icon="mdi:swap-horizontal"></ha-icon>${esc(t.switchOver)}</button>`
+          : `<span class="lbl"><ha-icon icon="mdi:check-circle-outline" style="--mdc-icon-size:16px;vertical-align:-3px"></ha-icon> ${esc(t.inControlNow)}</span>`}</div></div>`);
+    }
+    if (loose.length) {
+      cards.push(`<div class="glass"><div class="gh"><span class="ri"><ha-icon icon="mdi:home-outline"></ha-icon></span><span class="gn">${esc(t.houseWide)}</span></div>
+        ${loose.map((m) => this._migRow(m, null)).join("")}</div>`);
+    }
+    const half = Math.ceil(cards.length / 2);
+    return `<div class="glass"><div class="h"><ha-icon icon="mdi:swap-horizontal"></ha-icon>${esc(t.tabs.migration)}</div><div class="hint" style="margin-bottom:0">${esc(t.migrIntro)}</div></div>
+      <div class="cols"><div class="list">${cards.slice(0, half).join("")}</div><div class="list">${cards.slice(half).join("")}</div></div>`;
+  }
+
+  // ----- 5. log -----
+
+  _cmpText(c) {
+    const t = this.t;
+    const v = (p, k) => (p == null ? t.offWord : `${p} %${k ? `, ${k} K` : ""}`);
+    const gp = c.proposed === "turn_on" ? v(c.pct, c.k) : t.offWord;
+    return `<b>${esc(t.by[c.actual_by] || c.actual_by)}</b>: ${esc(v(c.actual_pct, c.actual_k))} · <b>${esc(t.gp)}</b>: ${esc(gp)}`;
+  }
+
+  _when(iso) {
+    const t = this.t;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const lang = this._data.language || "en";
+    const hm = d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+    const today = new Date();
+    const y = new Date(today);
+    y.setDate(today.getDate() - 1);
+    const same = (a, b) => a.toDateString() === b.toDateString();
+    const day = same(d, today) ? t.today : same(d, y) ? t.yesterday : d.toLocaleDateString(lang, { day: "numeric", month: "short" });
+    return `${day} ${hm}`;
+  }
+
+  _log() {
+    const t = this.t;
+    const d = this._data;
+    const withData = d.rooms.filter((r) => r.agreement.n);
+    const sum = d.rooms.map((r) => {
+      const a = r.agreement;
+      const good = a.n >= 5 && a.pct >= 80;
+      return `<span class="sn">${esc(r.name)}</span>
+        <span class="bar">${a.n ? `<i class="${good ? "good" : ""}" style="width:${Math.max(3, a.pct)}%"></i>` : ""}</span>
+        <span class="sp">${a.n ? `<b>${a.pct} %</b> · ${a.agree}/${a.n}` : "–"}</span>`;
+    }).join("");
+    const ready = withData.filter((r) => r.agreement.n >= 5 && r.agreement.pct >= 80 && this._live(r).mode !== "control");
+    if (!this._logRoom || !this._room(this._logRoom)) this._logRoom = (withData[0] || d.rooms[0])?.area_id;
+    const r = this._room(this._logRoom);
+    const chips = d.rooms.map((x) => `<button class="rc ${x.area_id === this._logRoom ? "on" : ""}" data-logroom="${esc(x.area_id)}">${esc(x.name)}${x.agreement.n ? `<small>${x.agreement.pct} %</small>` : ""}</button>`).join("");
+    const rows = r && r.comparisons.length ? r.comparisons.map((c) => `<div class="cmp">
+        <span class="cw"><div class="cg"><span class="ct">${esc(this._when(c.time))}</span> · ${esc(this._name(c.trigger || ""))}</div><div class="cc">${this._cmpText(c)}</div></span>
+        <span class="pill ${c.agree ? "ok" : "bad"}">${esc(c.agree ? t.agree : t.disagree)}</span></div>`).join("")
+      : `<div class="empty">${esc(t.noComparisons)}</div>`;
+    return `<div class="cols">
+      <div class="glass"><div class="h"><ha-icon icon="mdi:scale-balance"></ha-icon>${esc(t.agreement)}</div>
+        <div class="hint">${esc(t.logIntro)}</div><div class="sum">${sum}</div>
+        ${ready.length ? `<div class="hint" style="margin:14px 0 0"><span class="pill ok"><ha-icon icon="mdi:check"></ha-icon>${esc(t.ready)}</span> ${esc(ready.map((x) => x.name).join(", "))}</div>` : ""}</div>
+      <div class="glass"><div class="roomchips">${chips}</div>
+        ${r ? `<div class="h" style="margin-top:8px">${esc(r.name)}${r.agreement.n ? `<span class="r pill ${r.agreement.pct >= 80 ? "ok" : "dim"}">${r.agreement.pct} %</span>` : ""}</div>` : ""}
+        ${rows}</div></div>`;
+  }
+
+  // ---------- dialogs ----------
+
+  // The slide-in only the first time a sheet or dialog is drawn: the panel redraws when a light changes or every 20 s,
+  // and replaying it each time made the open room blink.
+  _opening(key) {
+    const first = !(this._shown || new Set()).has(key);
+    (this._shown ||= new Set()).add(key);
+    return first ? " opening" : "";
+  }
+
+  _dialogHtml() {
+    const g = this._dialog;
+    const t = this.t;
+    return `<div class="veil center${this._opening("dialog:" + g.title)}" data-veil="1"><div class="dialog" role="alertdialog" aria-modal="true" aria-label="${esc(g.title)}">
+      <h3>${esc(g.title)}</h3>${g.body ? `<p>${esc(g.body)}</p>` : ""}
+      ${g.list && g.list.length ? `<ul>${g.list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${g.after ? `<p>${esc(g.after)}</p>` : ""}
+      <div class="acts"><button class="btn" data-act="dlg-cancel">${esc(t.cancel)}</button>
+        <button class="btn ${g.okClass || "pri"}" data-act="dlg-ok" ${g.busy ? "disabled" : ""}>${esc(g.busy ? t.working : g.ok)}</button></div></div></div>`;
+  }
+
+  _closeOverlay() {
+    if (this._pend) this._flush();
+    if (this._dialog) this._dialog = null;
+    else if (this._sheet) this._sheet = null;
+    else return;
+    this._render();
+  }
+
+  // ---------- events ----------
+
+  _click(ev) {
+    const path = ev.composedPath();
+    const el = (sel) => path.find((n) => n instanceof Element && n.matches?.(sel));
+    const t = this.t;
+    const veil = el("[data-veil]");
+    if (veil && path[0] === veil) {
+      this._closeOverlay();
+      return;
+    }
+    const tab = el("[data-tab]");
+    if (tab) {
+      this._tab = tab.dataset.tab;
+      try { localStorage.setItem("glow-pilot-panel-tab", this._tab); } catch (err) { /* private mode */ }
+      this._render();
+      const sc = this.shadowRoot.querySelector(".scroller");
+      if (sc) sc.scrollTop = 0;
+      return;
+    }
+    const open = el("[data-open]");
+    if (open) {
+      this._sheet = open.dataset.open;
+      this._render();
+      return;
+    }
+    const tog = el("[data-toggle]");
+    if (tog) {
+      if (tog.disabled || !tog.dataset.toggle) return;
+      const id = tog.dataset.toggle;
+      this._service("switch", this._isOn(id) ? "turn_off" : "turn_on", { entity_id: id });
+      return;
+    }
+    const vstep = el("[data-vstep]");
+    if (vstep) {
+      if (vstep.disabled) return;
+      const key = vstep.dataset.vstep;
+      const r = this._room(vstep.dataset.area);
+      const cur = r?.values?.[key]?.value;
+      if (typeof cur !== "number") return;
+      this._queueValue(r.area_id, key, this._stepValue(key, cur, Number(vstep.dataset.d)));
+      return;
+    }
+    const vtog = el("[data-vtoggle]");
+    if (vtog) {
+      const key = vtog.dataset.vtoggle;
+      const r = this._room(vtog.dataset.area);
+      const v = r?.values?.[key];
+      if (!v) return;
+      if (key === "warn") this._queueValue(r.area_id, key, !v.value);
+      else {
+        const on = v.value !== false && v.value != null;
+        this._queueValue(r.area_id, key, on ? false : (v.learned || 70));
+      }
+      return;
+    }
+    const vres = el("[data-vreset]");
+    if (vres) {
+      this._queueValue(vres.dataset.area, vres.dataset.vreset, null);
+      return;
+    }
+    const wake = el("[data-wake]");
+    if (wake) {
+      const r = this._room(wake.dataset.wake);
+      if (r.wakeup) this._service("glow_pilot", "set_wakeup", { area_id: r.area_id });
+      else this._service("glow_pilot", "set_wakeup", { area_id: r.area_id, time: "06:30", days: ["mon", "tue", "wed", "thu", "fri"] });
+      return;
+    }
+    const day = el("[data-day]");
+    if (day) {
+      if (day.disabled) return;
+      const r = this._room(day.dataset.area);
+      if (!r?.wakeup) return;
+      const set = new Set(r.wakeup.days);
+      if (set.has(day.dataset.day)) set.delete(day.dataset.day);
+      else set.add(day.dataset.day);
+      if (!set.size) return;
+      this._service("glow_pilot", "set_wakeup", { area_id: r.area_id, time: r.wakeup.time, days: DAYS.filter((k) => set.has(k)) });
+      return;
+    }
+    const bed = el("[data-bed]");
+    if (bed) {
+      const r = this._room(bed.dataset.bed);
+      this._service("glow_pilot", "set_bedtime", { area_id: r.area_id, enabled: !r.bedtime.enabled });
+      return;
+    }
+    const ren = el("[data-rename]");
+    if (ren) {
+      this._rename = { area: ren.dataset.area, key: ren.dataset.rename };
+      this._confirmDel = null;
+      this._render();
+      this.shadowRoot.querySelector('form[data-form="rename"] input')?.select();
+      return;
+    }
+    const delm = el("[data-delmood]");
+    if (delm) {
+      this._confirmDel = { area: delm.dataset.area, key: delm.dataset.delmood };
+      this._rename = null;
+      this._render();
+      return;
+    }
+    const lr = el("[data-logroom]");
+    if (lr) {
+      this._logRoom = lr.dataset.logroom;
+      this._render();
+      return;
+    }
+    const auto = el("[data-auto]");
+    if (auto) {
+      const off = auto.dataset.to === "off";
+      const id = auto.dataset.auto;
+      this._dialog = {
+        title: off ? t.turnOffQ(auto.dataset.alias) : t.turnOnQ(auto.dataset.alias), body: off ? t.turnOffBody : t.turnOnBody,
+        ok: off ? t.turnOff : t.turnOn, okClass: off ? "warn" : "pri",
+        run: () => this._service("automation", off ? "turn_off" : "turn_on", { entity_id: id }),
+      };
+      this._render();
+      return;
+    }
+    const so = el("[data-switch-over]");
+    if (so) {
+      const r = this._room(so.dataset.switchOver);
+      const list = r.switch_over.map((x) => x.alias);
+      this._dialog = {
+        title: t.switchOverQ(r.name), body: list.length ? t.switchOverBody(r.name) : t.switchOverNone, list,
+        after: list.length ? t.turnOffBody : "", ok: t.yesSwitch, okClass: "pri",
+        run: async () => {
+          try {
+            const res = await this._hass.callWS({ type: "glow_pilot/switch_over", area_id: r.area_id });
+            if (res?.panel) this._data = res.panel;
+          } catch (err) {
+            this._toast(err?.message || String(err));
+          }
+          this._render();
+        },
+      };
+      this._render();
+      return;
+    }
+    const act = el("[data-act]");
+    if (!act) return;
+    const a = act.dataset.act;
+    if (a === "close") this._closeOverlay();
+    else if (a === "dlg-cancel") {
+      this._dialog = null;
+      this._render();
+    } else if (a === "dlg-ok") {
+      const g = this._dialog;
+      if (!g || g.busy) return;
+      g.busy = true;
+      this._render();
+      Promise.resolve(g.run()).finally(() => {
+        this._dialog = null;
+        this._render();
+      });
+    } else if (a === "house-night-reset") this._service("glow_pilot", "set_night", {});
+    else if (a === "night-colour") this._service("glow_pilot", "set_night_colour", { colour: act.dataset.colour });
+    else if (a === "night-reset") this._service("glow_pilot", "set_night", { area_id: act.dataset.area });
+    else if (a === "vreset-all") {
+      if (this._pend?.area === act.dataset.area) {
+        clearTimeout(this._pendTimer);
+        this._pend = null;
+      }
+      this._service("glow_pilot", "reset_room_values", { area_id: act.dataset.area });
+    } else if (a === "bed-reset") this._service("glow_pilot", "set_bedtime", { area_id: act.dataset.area, start: "" });
+    else if (a === "rename-cancel") {
+      this._rename = null;
+      this._render();
+    } else if (a === "del-no") {
+      this._confirmDel = null;
+      this._render();
+    } else if (a === "del-yes") {
+      const c = this._confirmDel;
+      this._confirmDel = null;
+      this._service("glow_pilot", "delete_mood", { area_id: c.area, mood: c.key });
+    }
+  }
+
+  /** A slider moves: the number follows at once, the save comes when it rests. */
+  _input(ev) {
+    const x = ev.composedPath()[0];
+    const key = x?.dataset?.vrange;
+    if (!key) return;
+    const v = Number(x.value);
+    const r = this._room(x.dataset.area);
+    x.style.setProperty("--p", `${v}%`);
+    x.classList.remove("auto");
+    const label = x.closest(".vf")?.querySelector(`[data-vv="${key}"]`);
+    if (label) {
+      label.textContent = this._fmt(key, v, r);
+      label.classList.remove("auto");
+    }
+    this._queueValue(x.dataset.area, key, v, false);
+  }
+
+  _change(ev) {
+    const x = ev.target;
+    const ds = x.dataset || {};
+    if (ds.vrange) {
+      this._dragging = false;
+      return;
+    }
+    if (ds.vlight) {
+      const boxes = [...this.shadowRoot.querySelectorAll(`[data-vlight][data-area="${CSS.escape(ds.area)}"]`)];
+      this._queueValue(ds.area, "auto_on_lights", boxes.filter((b) => b.checked).map((b) => b.dataset.vlight));
+      return;
+    }
+    if (ds.houseNight) {
+      const [s, e] = [...this.shadowRoot.querySelectorAll("[data-house-night]")].map((i) => i.value);
+      if (s && e && s !== e) this._blurThen(x, () => this._service("glow_pilot", "set_night", { start: s, end: e }));
+    } else if (ds.night) {
+      const ins = [...this.shadowRoot.querySelectorAll(`[data-night][data-area="${CSS.escape(ds.area)}"]`)];
+      const s = ins.find((i) => i.dataset.night === "start")?.value;
+      const e = ins.find((i) => i.dataset.night === "end")?.value;
+      if (s && e && s !== e) this._blurThen(x, () => this._service("glow_pilot", "set_night", { area_id: ds.area, start: s, end: e }));
+    } else if (ds.roomType) {
+      this._blurThen(x, () => this._service("glow_pilot", "set_room_type", { area_id: ds.roomType, type: x.value }));
+    } else if (ds.lamp !== undefined && x.tagName === "SELECT") {
+      const data = { area_id: ds.lamp };
+      if (x.value) data.entity_id = x.value;
+      this._blurThen(x, () => this._service("glow_pilot", "set_signal_lamp", data));
+    } else if (ds.wakeTime) {
+      const r = this._room(ds.wakeTime);
+      if (x.value) this._blurThen(x, () => this._service("glow_pilot", "set_wakeup", { area_id: r.area_id, time: x.value, days: r.wakeup?.days || DAYS.slice(0, 5) }));
+    } else if (ds.bedTime) {
+      if (x.value) this._blurThen(x, () => this._service("glow_pilot", "set_bedtime", { area_id: ds.bedTime, start: x.value }));
+    }
+  }
+
+  /** Leave the field first, so the redraw after the change isn't held back by the focus. */
+  _blurThen(input, fn) {
+    input.blur();
+    fn();
+  }
+
+  _submit(form) {
+    if (form.dataset.form !== "rename" || !this._rename) return;
+    const name = (form.querySelector("input")?.value || "").trim();
+    const r = this._rename;
+    this._rename = null;
+    if (!name || name === r.key) {
+      this._render();
+      return;
+    }
+    this._service("glow_pilot", "rename_mood", { area_id: r.area, mood: r.key, name });
+  }
+}
+
+if (!customElements.get("glow-pilot-panel")) customElements.define("glow-pilot-panel", GlowPilotPanel);
