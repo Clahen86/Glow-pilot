@@ -6,6 +6,9 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.8.1 – 2026-12-22
+- The room card fits the dashboard it sits in: on Dash Pilot it takes the design's colours, glass, corners and switches, shows no warm glow while the lights are off, and its mode note can be hidden
+
 ## 0.8.0 – 2026-12-22
 - Each room offers the moods that fit it: a hallway or bathroom gets Automatic, Bright and Night, Film only shows up in a room with a TV (and comes and goes by itself when a TV is added or removed), Christmas only in December. Show or hide any mood per room in the panel, or with `glow_pilot.set_mood_shown`. "Next mood" on a button only steps through the room's own moods
 - New Buttons tab in the panel: press a button and it lights up, then choose what press, double press, hold and turn do, and which room it works in. Also deCONZ, Z-Wave and older Shelly buttons

@@ -138,7 +138,8 @@ function live(hass, room) {
 
 /** CSS variables for a glow: --g (mean), --g1/--g2 (spots), --gl (light tint) and --gi (strength 0..1). */
 function glowVars(g) {
-  const gi = g.level ? (0.55 + 0.45 * Math.min(1, g.level * 1.6)).toFixed(2) : "0.25";
+  // lights off: a faint warm glow in Glow Pilot's own look - a dashboard's design (Dash Pilot) can turn it off
+  const gi = g.level ? (0.55 + 0.45 * Math.min(1, g.level * 1.6)).toFixed(2) : "var(--dp-off-glow, 0.25)";
   return `--g:${g.rgb.join(",")};--g1:${g.c1.join(",")};--g2:${g.c2.join(",")};--gl:${lift(g.rgb, 0.35).join(",")};--gi:${gi}`;
 }
 
@@ -152,20 +153,21 @@ function findRoom(rooms, area) {
 const BASE_CSS = `
   :host {
     display: block;
-    --gp-text: #fbf1e8; --gp-muted: #c4ada1; --gp-faint: #a08a80; --gp-amber: #ffb43c; --gp-gold: #ffc94d;
+    /* a dashboard's design (Dash Pilot) can hand its own colours in; otherwise the warm look */
+    --gp-text: var(--dp-fg, #fbf1e8); --gp-muted: var(--dp-muted, #c4ada1); --gp-faint: var(--dp-faint, #a08a80); --gp-amber: #ffb43c; --gp-gold: #ffc94d;
     --g: ${AMBER.join(",")}; --g1: var(--g); --g2: var(--g); --gl: 255,214,150; --gi: .6;
   }
   ha-card {
     overflow: hidden; height: 100%; box-sizing: border-box; position: relative; isolation: isolate;
     color: var(--gp-text); --primary-text-color: var(--gp-text); --secondary-text-color: var(--gp-muted);
-    border-radius: 24px; border: 1px solid rgba(255, 214, 180, .14);
-    box-shadow: 0 10px 30px rgba(20, 6, 12, .35), inset 0 1px 0 rgba(255, 240, 225, .07);
+    border-radius: var(--dp-radius, 24px); border: 1px solid var(--dp-line, rgba(255, 214, 180, .14));
+    box-shadow: var(--dp-shadow, 0 10px 30px rgba(20, 6, 12, .35), inset 0 1px 0 rgba(255, 240, 225, .07));
     background:
       radial-gradient(60% 34% at 12% 4%, rgba(var(--g1), calc(.40 * var(--gi))), transparent 70%),
       radial-gradient(120% 70% at 14% -6%, rgba(var(--g1), calc(.36 * var(--gi))), transparent 64%),
       radial-gradient(70% 45% at 30% -2%, rgba(var(--g2), calc(.26 * var(--gi))), transparent 70%),
-      radial-gradient(120% 70% at 100% 108%, rgba(120, 38, 84, .32), transparent 62%),
-      linear-gradient(165deg, #2f1d20 0%, #24161b 55%, #1b1016 100%);
+      var(--dp-corner, radial-gradient(120% 70% at 100% 108%, rgba(120, 38, 84, .32), transparent 62%)),
+      var(--dp-base, linear-gradient(165deg, #2f1d20 0%, #24161b 55%, #1b1016 100%));
     transition: background .6s ease;
   }
   .msg { padding: 18px; color: var(--gp-muted); }
@@ -174,7 +176,7 @@ const BASE_CSS = `
   .switch {
     position: relative; flex: none; width: 58px; height: 34px; border-radius: 17px; border: 0; padding: 0;
     cursor: pointer; transition: background .25s, box-shadow .25s; -webkit-tap-highlight-color: transparent;
-    background: rgba(255, 255, 255, .12); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .35);
+    background: var(--dp-off, rgba(255, 255, 255, .12)); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .35);
   }
   .switch::before { content: ""; position: absolute; inset: -6px -2px; } /* 44px touch target */
   .switch::after {
@@ -183,11 +185,11 @@ const BASE_CSS = `
     transition: transform .25s cubic-bezier(.3,.7,.4,1);
   }
   .switch.on {
-    background: linear-gradient(90deg, #ffa21f, var(--gp-amber) 60%, #ffc458);
-    box-shadow: 0 0 16px rgba(255, 170, 50, .45), inset 0 1px 0 rgba(255, 255, 255, .25);
+    background: var(--dp-accent-fill, linear-gradient(90deg, #ffa21f, var(--gp-amber) 60%, #ffc458));
+    box-shadow: var(--dp-accent-glow, 0 0 16px rgba(255, 170, 50, .45)), inset 0 1px 0 rgba(255, 255, 255, .25);
   }
   .switch.on::after { transform: translateX(24px); }
-  .switch:focus-visible, .mood:focus-visible, .track input:focus-visible + .knob { outline: 2px solid var(--gp-gold); outline-offset: 2px; }
+  .switch:focus-visible, .mood:focus-visible, .track input:focus-visible + .knob { outline: 2px solid var(--dp-accent, var(--gp-gold)); outline-offset: 2px; }
   .err { font-size: 13px; color: #ffab9a; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after, ha-card { transition: none !important; animation: none !important; }
@@ -223,7 +225,8 @@ const CARD_CSS = `${BASE_CSS}
   }
   .lit .spot .beam { opacity: 1; }
   .titles { flex: 1; min-width: 0; padding-top: 4px; }
-  .name { font-size: 28px; font-weight: 600; line-height: 1.15; letter-spacing: .005em; overflow: hidden;
+  /* a dashboard that already shows the room's name above can hide it here */
+  .name { display: var(--dp-gp-name, block); font-size: 28px; font-weight: 600; line-height: 1.15; letter-spacing: .005em; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 12px rgba(0,0,0,.35); }
   .sub { font-size: 13px; color: var(--gp-muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .head .switch { margin-top: 8px; }
@@ -299,7 +302,7 @@ const CARD_CSS = `${BASE_CSS}
     background: rgba(255, 255, 255, .10); color: var(--gp-text); }
   .btn.pri { background: linear-gradient(90deg, #ffa21f, var(--gp-amber)); color: #2a1606; }
   .btn.warn { background: #c8473a; color: #fff; }
-  .foot { text-align: center; font-size: 13px; color: var(--gp-faint); padding: 2px 8px 0; line-height: 1.35; }
+  .foot { display: var(--dp-gp-foot, block); text-align: center; font-size: 13px; color: var(--gp-faint); padding: 2px 8px 0; line-height: 1.35; }
   .compact { padding: 10px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
   .compact::-webkit-scrollbar { display: none; }
   .compact .mood { flex: 1 0 74px; min-height: 76px; padding: 8px 4px; gap: 4px; border-radius: 14px; }
@@ -608,8 +611,8 @@ const OVERVIEW_CSS = `${BASE_CSS}
   ha-card {
     background:
       radial-gradient(90% 40% at 10% 0%, rgba(255, 170, 70, .12), transparent 70%),
-      radial-gradient(120% 70% at 100% 108%, rgba(120, 38, 84, .30), transparent 62%),
-      linear-gradient(165deg, #2f1d20 0%, #24161b 55%, #1b1016 100%);
+      var(--dp-corner, radial-gradient(120% 70% at 100% 108%, rgba(120, 38, 84, .30), transparent 62%)),
+      var(--dp-base, linear-gradient(165deg, #2f1d20 0%, #24161b 55%, #1b1016 100%));
   }
   .wrap { display: flex; flex-direction: column; gap: 8px; padding: 14px; }
   .top { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 6px 4px; }
