@@ -61,14 +61,21 @@ def apply_bath(hass, call):
 # ---------- 1. brightness from the room's lux sensor, locked while lit ----------
 
 def test_lux_mapping_darker_is_brighter():
-    assert circadian.lux_pct(0, 25, "hallway", None) == 100
-    assert circadian.lux_pct(25, 25, "hallway", None) == 60
-    assert circadian.lux_pct(40, 25, "hallway", None) == 60  # above the threshold (hysteresis): the low level
-    assert circadian.lux_pct(0, 25, "hallway", 65) == 65  # the owner's cap is the top
-    assert circadian.lux_pct(10, 20, "bedroom", None) == 68
+    # No light test: down to half the level at the threshold
+    assert circadian.top_up(100, 0, None, 25) == 100
+    assert circadian.top_up(100, 25, None, 25) == 50
+    assert circadian.top_up(100, 40, None, 25) == 50
+    # A light test: the lamps add 7 lx at full on this sensor. Only what the daylight doesn't give is added.
+    curve = [(0.0, 0.0), (50.0, 3.0), (100.0, 7.0)]
+    assert circadian.top_up(60, 0, curve, 25) == 60
+    need = circadian.lamp_lux_at(60, curve) - 1.5
+    assert circadian.top_up(60, 1.5, curve, 25) == round(circadian.lamp_pct_for(need, curve))
+    assert circadian.top_up(60, 9, curve, 25) == 18  # daylight gives it all: a low floor
+    # Only measured at 10 %: past it, in proportion
+    assert circadian.lamp_lux_at(60, [(0.0, 0.0), (10.0, 0.7)]) == pytest.approx(4.2)
     at = datetime(2026, 6, 1, 12, tzinfo=timezone.utc)
     t = circadian.target(at, 40, "hallway", lux=5, lux_below=25)
-    assert (t.brightness_pct, t.kelvin, t.basis) == (92, 4000, "lux")
+    assert (t.brightness_pct, t.kelvin, t.basis) == (90, 4000, "lux")
     night = circadian.target(datetime(2026, 6, 1, 23, 30, tzinfo=timezone.utc), -20, "hallway", lux=0, lux_below=25)
     assert (night.brightness_pct, night.basis) == (10, "night")
 
@@ -83,7 +90,7 @@ async def test_lux_sampled_only_with_lights_off(hass, gp, freezer):
     d = decision(hass)
     # Shadow: the light the old automation lit counts as off, so both are proposed.
     assert d.state == "turn_on" and d.attributes["targets"] == ["light.hall_1", "light.hall_2"]
-    assert d.attributes["lux"] == 4 and d.attributes["brightness_pct"] == 94
+    assert d.attributes["lux"] == 4 and d.attributes["brightness_pct"] == 92
     # Over 30 minutes later, with the light still on, the old reading is stale: back to the sun curve.
     await setstate(hass, "binary_sensor.hall_motion", "off")
     await later(hass, freezer, 31)
@@ -183,13 +190,15 @@ async def test_import_attributes_show_new_learning(hass: HomeAssistant, tmp_path
     assert learned["humidity_hold"] == {"sensor.ground_bath_humidity": 60.0}
     assert learned["auto_on"] is True
     sw = hass.states.get("switch.glow_pilot_ground_bath").attributes
-    assert sw["timeout_min"] == 5.0 and sw["night_pct"] == 15 and sw["auto_on"] is True
+    # The night level isn't copied from the automation: Glow Pilot's own night light
+    assert sw["timeout_min"] == 5.0 and sw["night_pct"] == 10 and sw["auto_on"] is True
 
 
 async def test_learned_day_and_night_brightness(hass: HomeAssistant, tmp_path, freezer):
     _, calls = await _bath_home(hass, tmp_path, freezer)
     await setstate(hass, "binary_sensor.ground_bath_occupancy", "on")
-    assert calls["on"][0].data["brightness_pct"] == 100
+    # Brightness follows the sun, not the automation's 100 %: a little lower in the hour before the night
+    assert calls["on"][0].data["brightness_pct"] == 85
     assert decision(hass, "ground_bath").attributes["reason"] == "motion, day"
     apply_bath(hass, calls["on"][0])
     await setstate(hass, "binary_sensor.ground_bath_occupancy", "off")
@@ -200,7 +209,7 @@ async def test_learned_day_and_night_brightness(hass: HomeAssistant, tmp_path, f
     freezer.move_to("2026-06-01 23:30:00+00:00")
     hass.states.async_set("light.ground_bath", "off", CT, context=calls["off"][0].context)
     await setstate(hass, "binary_sensor.ground_bath_occupancy", "on")
-    assert calls["on"][-1].data["brightness_pct"] == 15
+    assert calls["on"][-1].data["brightness_pct"] == 10
 
 
 async def test_humidity_holds_then_warning_dim_then_off(hass: HomeAssistant, tmp_path, freezer):

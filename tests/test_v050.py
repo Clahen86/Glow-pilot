@@ -308,7 +308,7 @@ async def test_night_window_learned_and_set(hass, tmp_path, freezer):
     assert (attrs["night_start"], attrs["night_end"], attrs["night_source"]) == ("22:00", "07:00", "learned")
     await switch(hass, "switch.glow_pilot_gang")
     await setstate(hass, "binary_sensor.gang_motion", "on")
-    assert calls[-1].data["brightness_pct"] == 5  # 22:15 is night here: the learned night light
+    assert calls[-1].data["brightness_pct"] == 10  # 22:15 is night here (learned window): the night light
     await hass.services.async_call("glow_pilot", "set_night", {"start": "23:30", "end": "05:00"}, blocking=True)
     attrs = hass.states.get("switch.glow_pilot_gang").attributes
     assert (attrs["night_start"], attrs["night_source"]) == ("23:30", "set for the house")
@@ -349,7 +349,7 @@ async def test_shadow_only_logs_until_buttons_switch(hass, gp):
     await push(hass, W + "9", "multi_press_1")
     on = [d for s, d in sent(calls) if s == "turn_on"]
     assert {tuple(d["entity_id"]) for d in on} == {("light.sofa_1",), ("light.sofa_2",)}
-    assert on[0]["brightness_pct"] == 60  # evening, living room: circadian
+    assert on[0]["brightness_pct"] == 70  # evening, living room: circadian
     imp = hass.states.get("sensor.glow_pilot_import").attributes
     assert imp["covered_by_buttons"]["BILRESA - Sofa toggle (klik)"] == ["Stue"]
     assert "BILRESA - Sofa toggle (klik)" not in imp["not_covered"]

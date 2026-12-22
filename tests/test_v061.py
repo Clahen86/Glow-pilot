@@ -86,8 +86,8 @@ async def test_own_brightness_values(hass, gp, freezer):
     await values(hass, lux_below=100, max_pct=70, min_pct=20)
     await motion(hass)
     d = decision(hass)
-    # 60 of 100 lx: 40 % of the way from the own low (20) to the own cap (70).
-    assert d.state == "turn_on" and d.attributes["basis"] == "lux" and d.attributes["brightness_pct"] == 40
+    # Day: full by the sun, 60 of 100 lx of daylight takes 30 % off, and the own cap (70) is the top.
+    assert d.state == "turn_on" and d.attributes["basis"] == "lux" and d.attributes["brightness_pct"] == 70
     freezer.move_to("2026-06-01 23:30:00+00:00")
     await values(hass, night_pct=4)
     await again(hass)

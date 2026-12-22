@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, State, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
@@ -41,6 +42,13 @@ HOLD_STEP_PCT = 10
 HOLD_EVERY_S = 0.5
 HOLD_MAX_STEPS = 12
 MOOD_CYCLE = ("cosy", "film", "dinner", "bright")
+KELVIN_STEP = 250  # per wheel click when the wheel is set to colour temperature
+# What the owner can choose per button in the panel ("auto": Glow Pilot decides, as before).
+KINDS = ("press", "double", "hold", "rotate")
+_PLAIN = ("auto", "toggle", "on", "off", "moods", "all_off", "nothing")
+CHOICES = {"press": _PLAIN, "double": _PLAIN, "hold": (*_PLAIN, "up", "down"),
+           "rotate": ("auto", "kelvin", "moods", "nothing")}
+EVENT_PRESSED = "glow_pilot_button_pressed"
 _BAD = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 # Devices that have buttons but are not remotes: climate sensors with a few keys, thermostats.
 _NOT_REMOTE = ("climate", "thermostat", "termostat", "temperature", "temp", "w100", "radiator", "trv")
@@ -169,6 +177,40 @@ def from_hue(data: dict[str, Any]) -> Press | None:
     return Press(kind, channel=data.get("subtype"))
 
 
+def from_deconz(data: dict[str, Any]) -> Press | None:
+    """deconz_event: event = button * 1000 + what (0 initial, 1 hold, 2 short release, 3 long release, 4 double)."""
+    try:
+        code = int(data.get("event"))
+    except (TypeError, ValueError):
+        return None
+    button, what = divmod(code, 1000)
+    kind = {1: HOLD, 2: PRESS, 3: RELEASE, 4: DOUBLE, 5: DOUBLE}.get(what)
+    return Press(kind, channel=button or None) if kind else None
+
+
+def from_zwave(data: dict[str, Any]) -> Press | None:
+    """zwave_js_value_notification from Central Scene: property_key = the button, value = what happened."""
+    if data.get("command_class") != 91:
+        return None
+    value = str(data.get("value") or "")
+    kind = {"KeyPressed": PRESS, "KeyPressed2x": DOUBLE, "KeyPressed3x": DOUBLE, "KeyHeldDown": HOLD,
+            "KeyReleased": RELEASE}.get(value)
+    if not kind:
+        return None
+    key = str(data.get("property_key") or "").lstrip("0")
+    return Press(kind, channel=int(key) if key.isdigit() else None)
+
+
+def from_shelly(data: dict[str, Any]) -> Press | None:
+    """shelly.click (older Shelly firmware): click_type single/double/triple/long."""
+    kind = {"single": PRESS, "double": DOUBLE, "triple": DOUBLE, "long": HOLD, "long_push": HOLD,
+            "single_push": PRESS, "double_push": DOUBLE, "btn_down": None}.get(str(data.get("click_type") or ""))
+    if not kind:
+        return None
+    ch = data.get("channel")
+    return Press(kind, channel=ch if isinstance(ch, int) and ch > 1 else None)
+
+
 @dataclass
 class Remote:
     remote_id: str  # device id, else the entity id
@@ -207,6 +249,15 @@ def _is_rotary(types: list[str]) -> bool:
     return len(multi) >= 4 and not any("long" in t or "hold" in t for t in s)
 
 
+def button_key(rid: str, channel: Any) -> str:
+    """One button of a remote, as the panel and the store know it."""
+    return f"{rid}|{'' if channel is None else channel}"
+
+
+def kind_of(p: Press) -> str:
+    return "rotate" if p.kind in (ROTATE_UP, ROTATE_DOWN) else p.kind
+
+
 class Buttons:
     def __init__(self, engine: Engine) -> None:
         self.e = engine
@@ -219,6 +270,9 @@ class Buttons:
         self.z2m_names: dict[str, str] = {}  # Zigbee2MQTT friendly name -> remote id
         self._holds: dict[str, Callable[[], None]] = {}  # remote/channel key -> repeating hold
         self._mood_i: dict[str, int] = {}
+        self.custom: dict[str, dict[str, str]] = {}  # button key -> {kind: action, "area": area id} (stored)
+        self.seen: dict[str, list[str]] = {}  # button key -> kinds pressed at least once (stored)
+        self.last: dict[str, Any] | None = None  # the last press of any remote (for the panel)
         self._mqtt_unsubs: list[Callable[[], None]] = []
         self._mqtt_bases: set[str] = set()
 
@@ -226,9 +280,44 @@ class Buttons:
 
     def load(self, data: dict[str, Any]) -> None:
         self.enabled = set(data.get("buttons") or [])
+        self.custom = {k: dict(v) for k, v in (data.get("button_actions") or {}).items() if isinstance(v, dict)}
+        self.seen = {k: list(v) for k, v in (data.get("button_seen") or {}).items() if isinstance(v, list)}
 
     def store_data(self) -> dict[str, Any]:
-        return {"buttons": sorted(self.enabled)}
+        return {"buttons": sorted(self.enabled), "button_actions": self.custom, "button_seen": self.seen}
+
+    async def async_set_action(self, key: str, kind: str, value: str | None) -> None:
+        """The owner's choice for one button: what a press/double/hold/turn does, or which room it drives."""
+        rid = key.rpartition("|")[0]
+        if rid not in self.remotes or self.remotes[rid].excluded:
+            raise ServiceValidationError(f"No remote {rid!r}")
+        value = (value or "").strip() or None
+        if kind == "area":
+            if value is not None and value not in self.e.light_areas:
+                raise ServiceValidationError(f"No room with lights called {value!r}")
+        elif kind in CHOICES:
+            if value == "auto":
+                value = None
+            ok = value is None or value in CHOICES[kind] or (kind != "rotate" and value.startswith("mood:"))
+            if not ok:
+                raise ServiceValidationError(f"{value!r} is not something a {kind} can do")
+        else:
+            raise ServiceValidationError(f"Unknown button kind {kind!r}")
+        entry = self.custom.setdefault(key, {})
+        if value is None:
+            entry.pop(kind, None)
+        else:
+            entry[kind] = value
+        if not entry:
+            self.custom.pop(key, None)
+        await self.e.store.async_save(self.e._store_data())
+        self.e._notify()
+
+    def _saw(self, key: str, kind: str) -> None:
+        kinds = self.seen.setdefault(key, [])
+        if kind not in kinds:
+            kinds.append(kind)
+            self.e.store.async_delay_save(self.e._store_data, 5)
 
     def acts(self, area_id: str) -> bool:
         return area_id in self.enabled or self.e.is_control(area_id)
@@ -292,12 +381,16 @@ class Buttons:
                 self.by_entity[e] = key
         # Remotes without entities (ZHA, Hue, Zigbee2MQTT device triggers): from devices that look like remotes
         # and from the owner's automations.
-        for dev in devs.devices.values():
+        # Newer HA iterates the registry as its entries (a mapping lookup is deprecated); older HA gives ids
+        entries = list(devs.devices)
+        if entries and isinstance(entries[0], str):
+            entries = list(devs.devices.values())
+        for dev in entries:
             if dev.id in self.remotes or dev.disabled_by:
                 continue
             text = normalise(f"{dev.model or ''} {dev.name or ''}")
             integrations = {i[0] for i in dev.identifiers}
-            if integrations & {"zha", "hue", "mqtt", "deconz"} and any(w in text for w in _REMOTE_MODEL):
+            if integrations & {"zha", "hue", "mqtt", "deconz", "zwave_js"} and any(w in text for w in _REMOTE_MODEL):
                 remote = Remote(dev.id, dev.name_by_user or dev.name or dev.id, dev.area_id, dev.model or "")
                 self.remotes[dev.id] = remote
             if dev.id in self.remotes or "mqtt" in {i[0] for i in dev.identifiers}:
@@ -398,6 +491,61 @@ class Buttons:
                              "from": sorted(m.binding.aliases) if m.binding else "area"}
         return {"remotes": mapped, "not_mapped": dict(sorted(self.unmapped.items()))}
 
+    def panel(self) -> dict[str, Any]:
+        """Every remote, one entry per button, with what each press does now and what the owner chose."""
+        areas = self.e.disc.areas
+        out = []
+        for remote in sorted(self.remotes.values(), key=lambda r: r.name.casefold()):
+            if remote.excluded:
+                continue
+            rid = remote.remote_id
+            channels: dict[Any, set[str]] = {}
+            for channel, rotary in remote.entities.values():
+                kinds = channels.setdefault(channel, set())
+                if rotary:
+                    kinds.add("rotate")
+                else:
+                    kinds.update(("press", "double", "hold"))
+            for (r, channel) in self.mappings:
+                if r == rid:
+                    channels.setdefault(channel, set())
+            for key in (*self.seen, *self.custom):
+                r, _, ch = key.rpartition("|")
+                if r == rid:
+                    channel: Any = None if ch == "" else (int(ch) if ch.isdigit() else ch)
+                    channels.setdefault(channel, set()).update(self.seen.get(key, []))
+                    channels[channel].update(k for k in self.custom.get(key, {}) if k in KINDS)
+            if len(channels) > 1 and None in channels and not channels[None] - {"press", "double", "hold"} \
+                    and button_key(rid, None) not in self.seen and button_key(rid, None) not in self.custom:
+                channels.pop(None)  # the remote says which button: the channel-less row is never used
+            buttons = []
+            for channel in sorted(channels, key=lambda c: (c is not None, str(c).zfill(4))):
+                key = button_key(rid, channel)
+                kinds = channels[channel] or {"press", "double", "hold"}
+                if kinds & {"press", "double", "hold"}:
+                    kinds |= {"press", "double", "hold"}
+                custom = self.custom.get(key, {})
+                m = self.mapping(rid, channel)
+                if (a_id := custom.get("area")) and (a := self.e.light_areas.get(a_id)):
+                    m = Mapping(a.area_id, list(a.lights), None)
+                auto = {}
+                if m:
+                    for k in ("press", "double", "hold"):
+                        auto[k] = self._role(remote, m, Press(k, channel))
+                auto["rotate"] = "brightness"
+                buttons.append({
+                    "key": key, "channel": channel, "kinds": [k for k in KINDS if k in kinds],
+                    "chosen": {k: v for k, v in custom.items() if k in KINDS}, "area_id": custom.get("area"),
+                    "auto_area": areas[m0.area_id].name if (m0 := self.mapping(rid, channel)) and m0.area_id in areas
+                    else None,
+                    "area": areas[m.area_id].name if m and m.area_id in areas else None,
+                    "acts": bool(m) and self.acts(m.area_id), "auto": auto,
+                    "owner": self._owner_still_runs(m) if m else None,
+                })
+            out.append({"id": rid, "name": remote.name,
+                        "area": areas[remote.area_id].name if remote.area_id in areas else None, "buttons": buttons})
+        return {"remotes": out, "last": self.last, "choices": {k: list(v) for k, v in CHOICES.items()}}
+
     # ---------- MQTT (Zigbee2MQTT action topics) ----------
 
     def _subscribe_mqtt(self, bases: set[str]) -> None:
@@ -479,6 +627,26 @@ class Buttons:
         if isinstance(dev, str) and (p := from_hue(dict(event.data))) and self._device_remote(dev):
             self.handle(dev, p, "hue_event")
 
+    @callback
+    def deconz_event(self, event: Event) -> None:
+        dev = event.data.get("device_id")
+        if isinstance(dev, str) and (p := from_deconz(dict(event.data))) and self._device_remote(dev):
+            self.handle(dev, p, "deconz_event")
+
+    @callback
+    def zwave_event(self, event: Event) -> None:
+        dev = event.data.get("device_id")
+        if isinstance(dev, str) and (p := from_zwave(dict(event.data))) and self._device_remote(dev):
+            self.handle(dev, p, "zwave_js_value_notification")
+
+    @callback
+    def shelly_click(self, event: Event) -> None:
+        dev = event.data.get("device_id")
+        if isinstance(dev, str) and (p := from_shelly(dict(event.data))) and self._device_remote(dev):
+            self.handle(dev, p, "shelly.click")
+            if p.kind == HOLD:  # Shelly says "long" once, with no release: one step, not a running dim
+                self.handle(dev, Press(RELEASE, channel=p.channel), "shelly.click")
+
     # ---------- what a press does ----------
 
     def mapping(self, rid: str, channel: Any) -> Mapping | None:
@@ -527,8 +695,19 @@ class Buttons:
     @callback
     def handle(self, rid: str, p: Press, trigger: str) -> None:
         remote = self.remotes.get(rid)
+        if not remote or remote.excluded:
+            return
+        key = button_key(rid, p.channel)
+        if p.kind != RELEASE:
+            kind = kind_of(p)
+            self._saw(key, kind)
+            self.last = {"key": key, "kind": kind, "at": dt_util.utcnow().isoformat()}
+            self.hass.bus.async_fire(EVENT_PRESSED, {"key": key, "kind": kind})
+        custom = self.custom.get(key) or {}
         m = self.mapping(rid, p.channel)
-        if not remote or remote.excluded or not m:
+        if (area_id := custom.get("area")) and (a := self.e.light_areas.get(area_id)):
+            m = Mapping(a.area_id, list(a.lights), None)
+        if not m:
             return
         area = self.e.disc.areas.get(m.area_id)
         if not area:
@@ -538,7 +717,15 @@ class Buttons:
             if cancel := self._holds.pop(hold_key, None):
                 cancel()
             return
+        chosen = custom.get(kind_of(p))
+        if chosen == "nothing":
+            return
         role = self._role(remote, m, p)
+        if chosen and kind_of(p) == "rotate":
+            role = {"kelvin": "cooler" if p.kind == ROTATE_UP else "warmer",
+                    "moods": "moods" if p.kind == ROTATE_UP else "moods_back"}.get(chosen, role)
+        elif chosen:
+            role = chosen
         acts = self.acts(m.area_id)
         owner = self._owner_still_runs(m) if acts else None
         what = {PRESS: "press", DOUBLE: "double press", HOLD: "hold", ROTATE_UP: f"turned up ×{p.step}",
@@ -548,23 +735,49 @@ class Buttons:
             self.e._decide(area, trigger, "button", m.lights,
                            f"{label}: {what} – your automation {owner!r} still handles it", button=label)
             return
+        if role == "all_off":
+            self._all_off(trigger, f"{label}: {what}")
+            return
         if not acts:
             self.e._decide(area, trigger, "button", m.lights, f"would {role}: {label} {what} (shadow)",
                            button=label, buttons_act=False)
             return
-        if role == "moods":
-            i = (self._mood_i.get(m.area_id, -1) + 1) % len(MOOD_CYCLE)
-            current = self.e.active_mood.get(m.area_id)
-            if current in MOOD_CYCLE and self._mood_i.get(m.area_id) is None:
-                i = (MOOD_CYCLE.index(current) + 1) % len(MOOD_CYCLE)
-            self._mood_i[m.area_id] = i
-            self.e.apply_mood(m.area_id, MOOD_CYCLE[i], by="button")
+        if role.startswith("mood:"):
+            try:
+                self.e.apply_mood(m.area_id, role[5:], by="button")
+            except ServiceValidationError as err:
+                self.e._decide(area, trigger, "button", m.lights, f"{label}: {what}: {err}", button=label)
             return
-        if p.kind == HOLD:
+        if role in ("moods", "moods_back"):
+            back = role == "moods_back"
+            current = self.e.active_mood.get(m.area_id)
+            # only the moods the room offers (no Film in a hallway); too few: all it offers, Automatic left out
+            cycle = [k for k in MOOD_CYCLE if self.e.mood_visible(m.area_id, k)]
+            if len(cycle) < 2:
+                cycle = [k for k in self.e.builtin_moods(m.area_id) if k != "auto"] or list(MOOD_CYCLE)
+            i = self._mood_i.get(m.area_id)
+            if i is None or i >= len(cycle):
+                i = cycle.index(current) if current in cycle else (0 if back else -1)
+            i = (i + (-1 if back else 1)) % len(cycle)
+            self._mood_i[m.area_id] = i
+            self.e.apply_mood(m.area_id, cycle[i], by="button")
+            return
+        if p.kind == HOLD and role in ("up", "down"):
             self._start_hold(hold_key, area, m, role, label, trigger)
             return
         step = (ROTATE_STEP_PCT * p.step) if p.kind in (ROTATE_UP, ROTATE_DOWN) else None
+        if role in ("warmer", "cooler"):
+            step = KELVIN_STEP * p.step
         self.act(area, m.lights, role, trigger, f"{label}: {what}", step_pct=step)
+
+    def _all_off(self, trigger: str, why: str) -> None:
+        """Every room with lights off; rooms where buttons don't act yet are only logged."""
+        for area in self.e.light_areas.values():
+            if self.acts(area.area_id):
+                self.act(area, list(area.lights), "off", trigger, f"{why} (all off)")
+            else:
+                self.e._decide(area, trigger, "button", list(area.lights), f"would off: {why} (all off, shadow)",
+                               buttons_act=False)
 
     def _start_hold(self, key: str, area: Area, m: Mapping, role: str, label: str, trigger: str) -> None:
         if cancel := self._holds.pop(key, None):
@@ -606,13 +819,26 @@ class Buttons:
             return
         if role == "on":
             s = e.settings(area)
-            lux = e._room_lux(area, s) if s["lux_sensors"] else None
-            t = circadian.target(dt_util.now(), e._elevation(), area.room, s["max_pct"], lux=lux,
-                                 lux_below=s["lux_below"], day_pct=s["day_pct"], night_pct=s["night_pct"],
-                                 night=e.night_of(area), min_pct=s["min_pct"])
+            t = e.room_target(area, s=s)
             for x, st in states.items():
                 e._send("turn_on", {"entity_id": [x], **circadian.payload(t, dict(st.attributes))}, [x], STATE_ON)
             reason = f"{why}: on ({t.brightness_pct} %, {t.kelvin} K)"
+        elif role in ("warmer", "cooler"):
+            sign = 1 if role == "cooler" else -1
+            tunable = [x for x, st in states.items()
+                       if st.state == STATE_ON and "color_temp" in circadian.capabilities(dict(st.attributes))]
+            if not tunable:
+                if not quiet:
+                    e._decide(area, trigger, "button", targets, f"{why}: no lights on that can change colour temperature")
+                return
+            for x in tunable:
+                a = states[x].attributes
+                lo, hi = a.get("min_color_temp_kelvin") or 2000, a.get("max_color_temp_kelvin") or 6500
+                k = a.get("color_temp_kelvin") or circadian.target(dt_util.now(), e._elevation(), area.room).kelvin
+                e._send("turn_on", {"entity_id": [x], "color_temp_kelvin": int(min(hi, max(lo, k + sign * (step_pct or KELVIN_STEP))))},
+                        [x], STATE_ON)
+            reason = f"{why}: {'cooler' if sign > 0 else 'warmer'}"
+            targets = tunable
         else:  # up / down: a brightness step, only on lights that can dim
             sign = 1 if role == "up" else -1
             dimmable = [x for x, st in states.items() if "brightness" in circadian.capabilities(dict(st.attributes))]

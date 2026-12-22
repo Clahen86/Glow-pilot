@@ -69,8 +69,8 @@ async def test_shadow_decides_but_does_not_act(hass, gp, freezer):
     d = decision(hass)
     assert d.state == "turn_on" and d.attributes["mode"] == "shadow"
     assert d.attributes["targets"] == ["light.hall_1", "light.hall_2"]
-    # 5 lx against a 25 lx threshold: fairly dark, so near full brightness; colour by the clock.
-    assert d.attributes["brightness_pct"] == 92 and d.attributes["kelvin"] == 4000
+    # Daylight: full light by the sun, 5 lx of daylight against a 25 lx threshold takes a little off.
+    assert d.attributes["brightness_pct"] == 90 and d.attributes["kelvin"] == 4000
     assert d.attributes["basis"] == "lux" and d.attributes["reason"] == "motion, day, 5 lx"
     # The old automation switches the light on: not a person, so no hold.
     hass.states.async_set("light.hall_1", "on", CT, context=Context(parent_id="old-automation"))

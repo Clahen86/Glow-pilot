@@ -272,6 +272,72 @@
           "description": "amber (rav), red (rød) eller warm (varm hvid)"
         }
       }
+    },
+    "set_button": {
+      "name": "Indstil en knap",
+      "description": "Hvad én knap på en fjernbetjening gør (som under Knapper i panelet).",
+      "fields": {
+        "key": {
+          "name": "Knap",
+          "description": "fjernbetjenings-id|knapnummer"
+        },
+        "kind": {
+          "name": "Hvad",
+          "description": "press, double, hold, rotate eller area"
+        },
+        "value": {
+          "name": "Handling",
+          "description": "auto, toggle, on, off, moods, all_off, nothing, up, down, kelvin, mood:<navn>, eller et rum-id for area"
+        }
+      }
+    },
+    "take_plug": {
+      "name": "Tag en lampe på et stik med",
+      "description": "Gør en kontakt (LED-strip eller lampe på et smart stik) til et lys med Home Assistants egen hjælper, så Glow Pilot styrer den.",
+      "fields": {
+        "entity_id": {
+          "name": "Kontakt",
+          "description": "Kontakten"
+        }
+      }
+    },
+    "ignore_plug": {
+      "name": "Ikke en lampe",
+      "description": "Stop med at foreslå denne kontakt.",
+      "fields": {
+        "entity_id": {
+          "name": "Kontakt",
+          "description": "Kontakten"
+        }
+      }
+    },
+    "light_test": {
+      "name": "Test lys og sensor",
+      "description": "Slukker rummets lys og tænder det derefter på 50 og 100 %, mens lyssensoren aflæses, så Glow Pilot ved, hvad sensoren ser af lamperne. Kør den, når det er mørkt udenfor; den kan tage op til 20 minutter. Lyset sættes tilbage bagefter.",
+      "fields": {
+        "area_id": {
+          "name": "Rum",
+          "description": "Rummet."
+        }
+      }
+    },
+    "set_mood_shown": {
+      "name": "Vis eller skjul en stemning",
+      "description": "Viser eller skjuler en indbygget stemning i et rum. Udelad vist for at lade Glow Pilot vælge ud fra rummet igen (et TV, december).",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "mood": {
+          "name": "Stemning",
+          "description": "auto, bright, cosy, dinner, film, night eller christmas."
+        },
+        "shown": {
+          "name": "Vist",
+          "description": "Til for at vise den, fra for at skjule den."
+        }
+      }
     }
   }
 }

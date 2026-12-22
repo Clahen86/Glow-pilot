@@ -41,6 +41,35 @@ set_signal_lamp:
       selector:
         entity:
           domain: light
+light_test:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+set_mood_shown:
+  fields:
+    area_id:
+      required: true
+      selector:
+        area:
+    mood:
+      required: true
+      example: film
+      selector:
+        select:
+          options:
+            - auto
+            - bright
+            - cosy
+            - dinner
+            - film
+            - night
+            - christmas
+    shown:
+      required: false
+      selector:
+        boolean:
 set_room_type:
   fields:
     area_id:
@@ -223,3 +252,42 @@ set_night_colour:
             - amber
             - red
             - warm
+
+set_button:
+  fields:
+    key:
+      required: true
+      example: "abc123|2"
+      selector:
+        text:
+    kind:
+      required: true
+      example: press
+      selector:
+        select:
+          options:
+            - press
+            - double
+            - hold
+            - rotate
+            - area
+    value:
+      example: toggle
+      selector:
+        text:
+
+take_plug:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: switch
+
+ignore_plug:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: switch

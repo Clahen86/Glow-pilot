@@ -72,7 +72,8 @@ async def test_import_overrides_defaults_in_hass(hass: HomeAssistant, tmp_path):
     assert imp.attributes["source"] == "yaml"
     assert imp.attributes["areas"]["Hallway"]["max_pct"] == 65
     hall = hass.states.get("switch.glow_pilot_hallway").attributes
-    assert hall["timeout_min"] == 2.0 and hall["max_pct"] == 65 and hall["lux_below"] == 10.0
+    # Brightness isn't copied from the automation: it follows the sun (the cap stays 100)
+    assert hall["timeout_min"] == 2.0 and hall["max_pct"] == 100 and hall["lux_below"] == 10.0
     stairs = hass.states.get("switch.glow_pilot_basement_stairs").attributes
     # The stairs light also follows the hallway sensor, as the old automation did.
     assert stairs["motion_sensors"] == ["binary_sensor.hall_motion", "binary_sensor.stairs_motion"]

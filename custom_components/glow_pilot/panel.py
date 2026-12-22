@@ -221,6 +221,12 @@ def builtin_moods(language: str) -> list[dict[str, Any]]:
 
 # ---------- rooms ----------
 
+def _seen(engine: Engine, area: Area) -> bool | None:
+    """Whether the light test showed the sensor sees the lamps (None: no test yet)."""
+    blind = engine.sensor_blind(area)
+    return None if blind is None else not blind
+
+
 def _room(engine: Engine, area: Area, language: str, ids: dict[str, str], migr: list[dict[str, Any]]) -> dict[str, Any]:
     hass = engine.hass
     a_id = area.area_id
@@ -243,12 +249,18 @@ def _room(engine: Engine, area: Area, language: str, ids: dict[str, str], migr: 
         **base,
         "room_type_source": engine.room_source.get(a_id, "name"),
         "room_type_set": a_id in engine.room_types,
+        # every built-in mood: offered here or not, and whether the owner chose that or it follows the room
+        "mood_list": [{"key": k, "shown": engine.mood_visible(a_id, k), "fits": engine.mood_fits(a_id, k),
+                       "set": k in engine.mood_shown.get(a_id, {})} for k in moods.BUILTIN],
         "control": engine.is_control(a_id),
         "buttons": {"available": a_id in engine.buttons.areas(), "on": a_id in engine.buttons.enabled,
                     "entity": ids.get(f"{a_id}_buttons")},
         "signals": {"available": a_id in engine.signals.lamps, "on": a_id in engine.signals.enabled,
                     "entity": ids.get(f"{a_id}_signals"), "lamp": lamp,
                     "lamp_set": a_id in engine.signals.manual},
+        "light_test": {"result": engine.light_tests.get(a_id), "running": engine.testing.get(a_id),
+                       "error": engine.test_errors.get(a_id), "seen": _seen(engine, area),
+                       "measured": engine.lamp_points.get(a_id)},
         "night": {"start": s["night_start"], "end": s["night_end"], "source": s["night_source"],
                   "set": a_id in engine.nights},
         "learned": {
@@ -310,6 +322,8 @@ def payload(hass: HomeAssistant, engine: Engine, ids: dict[str, str]) -> dict[st
         },
         "rooms": rooms,
         "builtin_moods": builtin_moods(language),
+        "buttons": engine.buttons.panel(),
+        "plugs": engine.plug_offers(),
         "unassigned": unassigned,
         "migration": migr,
     }

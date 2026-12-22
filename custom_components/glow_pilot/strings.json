@@ -272,6 +272,72 @@
           "description": "amber, red or warm"
         }
       }
+    },
+    "set_button": {
+      "name": "Set a button",
+      "description": "What one button of a remote does (as in the panel's Buttons tab).",
+      "fields": {
+        "key": {
+          "name": "Button",
+          "description": "remote id|button number"
+        },
+        "kind": {
+          "name": "What",
+          "description": "press, double, hold, rotate or area"
+        },
+        "value": {
+          "name": "Action",
+          "description": "auto, toggle, on, off, moods, all_off, nothing, up, down, kelvin, mood:<name>, or a room id for area"
+        }
+      }
+    },
+    "take_plug": {
+      "name": "Take a lamp on a plug",
+      "description": "Make a switch (a LED strip or lamp on a smart plug) a light with Home Assistant's own helper, so Glow Pilot runs it.",
+      "fields": {
+        "entity_id": {
+          "name": "Switch",
+          "description": "The switch"
+        }
+      }
+    },
+    "ignore_plug": {
+      "name": "Not a lamp",
+      "description": "Stop offering this switch.",
+      "fields": {
+        "entity_id": {
+          "name": "Switch",
+          "description": "The switch"
+        }
+      }
+    },
+    "light_test": {
+      "name": "Test light and sensor",
+      "description": "Switches the room's lights off and then to 50 and 100 % while reading its light sensor, so Glow Pilot knows what the sensor sees of the lamps. Run it when it's dark outside; it can take up to 20 minutes. The lights are put back afterwards.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        }
+      }
+    },
+    "set_mood_shown": {
+      "name": "Show or hide a mood",
+      "description": "Shows or hides a built-in mood in a room. Leave shown out to let Glow Pilot decide again from the room (a TV, December).",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "mood": {
+          "name": "Mood",
+          "description": "auto, bright, cosy, dinner, film, night or christmas."
+        },
+        "shown": {
+          "name": "Shown",
+          "description": "On to show it, off to hide it."
+        }
+      }
     }
   }
 }

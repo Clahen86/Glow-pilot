@@ -87,6 +87,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def set_signal_lamp(call: ServiceCall) -> None:
         await _engine(hass).signals.async_set_lamp(call.data["area_id"], call.data.get("entity_id"))
 
+    async def light_test(call: ServiceCall) -> None:
+        _engine(hass).start_light_test(call.data["area_id"])
+
+    async def set_mood_shown(call: ServiceCall) -> None:
+        await _engine(hass).async_set_mood_shown(call.data["area_id"], call.data["mood"], call.data.get("shown"))
+
     async def set_room_type(call: ServiceCall) -> None:
         await _engine(hass).async_set_room_type(call.data["area_id"], call.data["type"])
 
@@ -111,6 +117,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         values = {k: v for k, v in call.data.items() if k != "area_id"}
         await _engine(hass).async_set_room_values(call.data["area_id"], values)
 
+    async def take_plug(call: ServiceCall) -> None:
+        await _engine(hass).async_take_plug(call.data["entity_id"])
+
+    async def ignore_plug(call: ServiceCall) -> None:
+        await _engine(hass).async_ignore_plug(call.data["entity_id"])
+
+    async def set_button(call: ServiceCall) -> None:
+        await _engine(hass).buttons.async_set_action(call.data["key"], call.data["kind"], call.data.get("value"))
+
     async def reset_room_values(call: ServiceCall) -> None:
         await _engine(hass).async_reset_room_values(call.data["area_id"])
 
@@ -119,9 +134,18 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, "set_bedtime", set_bedtime, schema=BEDTIME_SCHEMA)
     hass.services.async_register(DOMAIN, "rename_mood", rename_mood, schema=RENAME_SCHEMA)
     hass.services.async_register(DOMAIN, "set_room_type", set_room_type, schema=ROOM_TYPE_SCHEMA)
+    hass.services.async_register(DOMAIN, "set_mood_shown", set_mood_shown, schema=vol.Schema({
+        vol.Required("area_id"): cv.string, vol.Required("mood"): cv.string, vol.Optional("shown"): vol.Any(None, cv.boolean)}))
+    hass.services.async_register(DOMAIN, "light_test", light_test, schema=AREA_SCHEMA)
     hass.services.async_register(DOMAIN, "set_night", set_night, schema=NIGHT_SCHEMA)
     hass.services.async_register(DOMAIN, "set_night_colour", set_night_colour,
                                  schema=vol.Schema({vol.Required("colour"): vol.In(["amber", "red", "warm"])}))
+    hass.services.async_register(DOMAIN, "take_plug", take_plug, schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}))
+    hass.services.async_register(DOMAIN, "ignore_plug", ignore_plug,
+                                 schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}))
+    hass.services.async_register(DOMAIN, "set_button", set_button, schema=vol.Schema({
+        vol.Required("key"): cv.string, vol.Required("kind"): vol.In(["press", "double", "hold", "rotate", "area"]),
+        vol.Optional("value"): vol.Any(None, cv.string)}))
     hass.services.async_register(DOMAIN, "set_wakeup", set_wakeup, schema=WAKEUP_SCHEMA)
     hass.services.async_register(DOMAIN, "set_signal_lamp", set_signal_lamp, schema=LAMP_SCHEMA)
     hass.services.async_register(DOMAIN, "set_mood", set_mood, schema=SET_SCHEMA)

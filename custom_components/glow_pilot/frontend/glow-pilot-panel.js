@@ -27,7 +27,7 @@ if (!customElements.get("clahen86-kofi")) {
 
 const TEXT = {
   en: {
-    title: "Glow Pilot", tabs: { rooms: "Rooms", moods: "Moods", routines: "Routines", migration: "Switch-over", log: "Log" },
+    title: "Glow Pilot", tabs: { rooms: "Rooms", moods: "Moods", buttons: "Buttons", routines: "Routines", migration: "Switch-over", log: "Log" },
     loading: "Loading…", notLoaded: "Glow Pilot is not set up yet. Add it under Settings → Devices & services.",
     control: "Runs it", shadow: "Shadow", nOn: (a, b) => `${a} of ${b} on`, off: "Off", noMood: "No mood",
     roomsOn: (a, b) => `${a} of ${b} rooms lit`, inControl: (a, b) => `Runs ${a} of ${b} rooms`,
@@ -37,6 +37,8 @@ const TEXT = {
     controlRow: "Glow Pilot runs the lights", controlHint: "Off: shadow mode – it only watches and logs what it would do.",
     buttonsRow: "Buttons and remotes", buttonsHint: "Work through Glow Pilot, also in shadow mode.",
     signalsRow: "Signal lamp", signalsHint: "Shows the electricity price and finished machines, also in shadow mode.",
+    moodsRow: "Moods in this room", moodsHint: "Glow Pilot picks the ones that fit the room – Film where there's a TV, Christmas in December. Tap one to show or hide it.",
+    moodNames: { auto: "Automatic", bright: "Bright", cosy: "Cosy", dinner: "Dinner", film: "Film", night: "Night", christmas: "Christmas" },
     roomType: "Room type", auto: (t) => (t ? `Automatic (${t})` : "Automatic"), night: "Night", nightHint: (s) => `Now: ${s}`,
     lamp: "Signal lamp", lampAuto: (n) => `Automatic${n ? ` (${n})` : ""}`, noColour: "No colour light in this room.",
     learned: "Learned from your automations", learnedHint: "Read-only. Change your automation and Glow Pilot learns it again.",
@@ -84,10 +86,27 @@ const TEXT = {
       night_pct: "Night light", min_pct: "Lowest brightness", warn: "Dims before off", humidity_hold_above: "Stays on while humid",
       auto_on_lights: "Motion switches on" },
     warnHint: (p) => `${p} % for 10 s, then off`, humHint: (s) => `While ${s} is at or above`, lampLuxInfo: (x) => `The lamps add ≈ ${x} lx to the sensor`,
+    ltName: "Light and sensor", ltHint: "Switches the lights off, then to 50 and 100 %, and reads the sensor each time, so Glow Pilot knows how much of the lamps your sensor sees. Run it when it's dark outside. Many sensors only report every 5 minutes, so it can take up to 20 minutes – the lights are put back afterwards.",
+    ltRun: "Test light and sensor", ltAgain: "Test again", ltRunning: (i, n, p) => `Testing… step ${i} of ${n}${p ? ` (${p} %)` : " (off)"}`, ltWalk: "Walk past the sensor now – many only measure when they notice movement.",
+    ltMeasured: (when) => `The lamps add on the sensor (measured ${when}):`, ltDaily: "Glow Pilot keeps measuring by itself after dark, whenever the sensor notices someone.",
+    ltResult: (when) => `Tested ${when}:`, ltOff: "off", ltBlind: "The sensor can't see the lamps – the light follows the sun alone here.",
+    ltSeen: "The light follows the sun, and the lamps only add what the daylight in the room doesn't give.",
+    ltErr: { too_bright: "It's still light outside – run the test after dark.", changed: "Someone changed the lights during the test – try again.", no_reading: "The sensor didn't give a reading.", failed: "The test stopped – try again." },
     less: "Less", more: "More",
+    plugs: "Lamps on a plug", plugsHint: "These look like a LED strip or lamp on a smart plug. Take them and Glow Pilot runs them like lights (on/off). Your automations that use the plug keep working.",
+    plugTake: "Take it", plugNo: "Not a lamp",
+    bIntro: "Press a button on the remote – it lights up here. Then pick what it should do.",
+    bNone: "No remotes found yet. Press a button on one and it shows up here.",
+    bButton: (n) => (n === null || n === "" ? "Button" : `Button ${n}`), bRoom: "Room", bRoomAuto: (r) => (r ? `Automatic (${r})` : "Automatic"),
+    bKinds: { press: "Press", double: "Double press", hold: "Hold", rotate: "Turn" },
+    bAuto: (x) => `Automatic (${x})`, bPressed: "Just pressed",
+    bShadow: "Only logged for now – switch Buttons on in the room, or let Glow Pilot run it.",
+    bOwner: (a) => `Your automation "${a}" still handles this button. Switch it off under Switch-over first.`,
+    bA: { auto: "Automatic", toggle: "On/off", on: "On", off: "Off", moods: "Next mood", all_off: "Whole house off",
+      nothing: "Nothing", up: "Brighter", down: "Dimmer", kelvin: "Warmer/colder", brightness: "Brightness", mood: "Mood" },
   },
   da: {
-    title: "Glow Pilot", tabs: { rooms: "Rum", moods: "Stemninger", routines: "Rutiner", migration: "Overgang", log: "Log" },
+    title: "Glow Pilot", tabs: { rooms: "Rum", moods: "Stemninger", buttons: "Knapper", routines: "Rutiner", migration: "Overgang", log: "Log" },
     loading: "Henter…", notLoaded: "Glow Pilot er ikke sat op endnu. Tilføj den under Indstillinger → Enheder og tjenester.",
     control: "Styrer", shadow: "Skygge", nOn: (a, b) => `${a} af ${b} tændt`, off: "Slukket", noMood: "Ingen stemning",
     roomsOn: (a, b) => `${a} af ${b} rum tændt`, inControl: (a, b) => `Styrer ${a} af ${b} rum`,
@@ -97,6 +116,8 @@ const TEXT = {
     controlRow: "Glow Pilot styrer lyset", controlHint: "Fra: skyggetilstand – den kigger kun med og logger, hvad den ville gøre.",
     buttonsRow: "Knapper og fjernbetjeninger", buttonsHint: "Virker gennem Glow Pilot, også i skyggetilstand.",
     signalsRow: "Signallampe", signalsHint: "Viser elprisen og færdige maskiner, også i skyggetilstand.",
+    moodsRow: "Stemninger i rummet", moodsHint: "Glow Pilot vælger dem, der passer til rummet – Film hvor der er et TV, Jul i december. Tryk for at vise eller skjule en.",
+    moodNames: { auto: "Automatisk", bright: "Klar", cosy: "Hygge", dinner: "Middag", film: "Film", night: "Nat", christmas: "Jul" },
     roomType: "Rumtype", auto: (t) => (t ? `Automatisk (${t})` : "Automatisk"), night: "Nat", nightHint: (s) => `Nu: ${s}`,
     lamp: "Signallampe", lampAuto: (n) => `Automatisk${n ? ` (${n})` : ""}`, noColour: "Intet farvelys i rummet.",
     learned: "Lært af dine automationer", learnedHint: "Kan kun læses. Ret din automation, så lærer Glow Pilot det igen.",
@@ -144,7 +165,24 @@ const TEXT = {
       night_pct: "Natlys", min_pct: "Laveste lysstyrke", warn: "Dæmper før sluk", humidity_hold_above: "Bliver tændt ved fugt",
       auto_on_lights: "Bevægelse tænder" },
     warnHint: (p) => `${p} % i 10 s, så slukket`, humHint: (s) => `Mens ${s} er på eller over`, lampLuxInfo: (x) => `Lamperne giver ≈ ${x} lx på føleren`,
+    ltName: "Lys og sensor", ltHint: "Slukker lyset, tænder det på 50 og 100 % og aflæser sensoren hver gang, så Glow Pilot ved, hvor meget din sensor ser af lamperne. Kør den, når det er mørkt udenfor. Mange sensorer melder kun hvert 5. minut, så den kan tage op til 20 minutter – lyset sættes tilbage bagefter.",
+    ltRun: "Test lys og sensor", ltAgain: "Test igen", ltRunning: (i, n, p) => `Tester… trin ${i} af ${n}${p ? ` (${p} %)` : " (slukket)"}`, ltWalk: "Gå forbi sensoren nu – mange måler kun, når de mærker bevægelse.",
+    ltMeasured: (when) => `Lamperne giver på sensoren (målt ${when}):`, ltDaily: "Glow Pilot måler selv videre efter mørkets frembrud, hver gang sensoren mærker nogen.",
+    ltResult: (when) => `Testet ${when}:`, ltOff: "slukket", ltBlind: "Sensoren kan ikke se lamperne – her følger lyset kun solen.",
+    ltSeen: "Lyset følger solen, og lamperne giver kun det, dagslyset i rummet mangler.",
+    ltErr: { too_bright: "Det er stadig lyst udenfor – kør testen, når det er mørkt.", changed: "Nogen ændrede lyset under testen – prøv igen.", no_reading: "Sensoren gav ingen måling.", failed: "Testen stoppede – prøv igen." },
     less: "Mindre", more: "Mere",
+    plugs: "Lamper på et stik", plugsHint: "De her ligner en LED-strip eller lampe på et smart stik. Tag dem med, så styrer Glow Pilot dem som lys (tænd/sluk). Dine automationer, der bruger stikket, virker stadig.",
+    plugTake: "Tag med", plugNo: "Ikke en lampe",
+    bIntro: "Tryk på en knap på fjernbetjeningen – den lyser op her. Vælg så, hvad den skal gøre.",
+    bNone: "Ingen fjernbetjeninger fundet endnu. Tryk på en knap, så dukker den op her.",
+    bButton: (n) => (n === null || n === "" ? "Knap" : `Knap ${n}`), bRoom: "Rum", bRoomAuto: (r) => (r ? `Automatisk (${r})` : "Automatisk"),
+    bKinds: { press: "Tryk", double: "Dobbelttryk", hold: "Hold", rotate: "Drej" },
+    bAuto: (x) => `Automatisk (${x})`, bPressed: "Trykket lige nu",
+    bShadow: "Logges kun indtil videre – slå Knapper til i rummet, eller lad Glow Pilot styre det.",
+    bOwner: (a) => `Din automation "${a}" styrer stadig knappen. Slå den fra under Overgang først.`,
+    bA: { auto: "Automatisk", toggle: "Tænd/sluk", on: "Tænd", off: "Sluk", moods: "Næste stemning", all_off: "Sluk hele huset",
+      nothing: "Ingenting", up: "Lysere", down: "Mørkere", kelvin: "Varmere/koldere", brightness: "Lysstyrke", mood: "Stemning" },
   },
 };
 
@@ -359,6 +397,15 @@ const STYLE = `
   .set .sn { font-size: 15px; font-weight: 500; }
   .set .sh { font-size: 12.5px; color: var(--gp-muted); line-height: 1.4; margin-top: 2px; }
   .set.col { flex-wrap: wrap; }
+  .bt { border-top: 1px solid var(--gp-line); padding: 12px 2px; border-radius: 14px; transition: background .4s, box-shadow .4s; }
+  .bt.hit { background: rgba(255, 196, 110, .12); box-shadow: 0 0 0 2px var(--gp-gold); padding: 12px 10px; }
+  .bt .bh { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+  .bt .bh .pressed { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--gp-gold); }
+  .bt .br { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; margin: 6px 0; }
+  .bt .br.hit .bl { color: var(--gp-gold); font-weight: 600; }
+  .bt .bl { font-size: 13.5px; color: var(--gp-muted); }
+  .bt .br select { width: 100%; }
+  .bt .warn { font-size: 12.5px; color: #ffcf8a; margin: 4px 0 6px; line-height: 1.4; }
   .ctrl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .set.col .ctrl { width: 100%; padding-left: 46px; }
   select, input[type="time"], input[type="text"] {
@@ -398,6 +445,10 @@ const STYLE = `
   .tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
   .tag { font-size: 11.5px; padding: 2px 7px; border-radius: 8px; background: rgba(255, 255, 255, .07); color: var(--gp-muted); white-space: nowrap; }
   .tag.hl { background: rgba(255, 180, 60, .18); color: #ffd99a; }
+  .mchips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .mchip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 18px; font: inherit; font-size: 13.5px;
+    border: 1px solid rgba(255, 235, 220, .14); background: transparent; color: var(--gp-muted); cursor: pointer; --mdc-icon-size: 18px; }
+  .mchip.on { background: rgba(255, 180, 60, .18); border-color: rgba(255, 180, 60, .45); color: #ffd99a; }
   .mood-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
   .mt {
     position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 18px; min-height: 108px;
@@ -569,7 +620,7 @@ const STYLE = `
 `;
 
 const TABS = [
-  ["rooms", "mdi:floor-plan"], ["moods", "mdi:palette-outline"], ["routines", "mdi:clock-outline"],
+  ["rooms", "mdi:floor-plan"], ["moods", "mdi:palette-outline"], ["buttons", "mdi:gesture-tap-button"], ["routines", "mdi:clock-outline"],
   ["migration", "mdi:swap-horizontal"], ["log", "mdi:chart-timeline-variant"],
 ];
 
@@ -614,10 +665,16 @@ class GlowPilotPanel extends HTMLElement {
       if (saved && TABS.some(([k]) => k === saved)) this._tab = saved;
     } catch (err) { /* private mode */ }
     this._timer = setInterval(() => this._hass && !document.hidden && this._load(), 20000);
+    if (this._hass) this._subscribeButtons();
   }
 
   disconnectedCallback() {
     clearInterval(this._timer);
+    if (this._unsubBtn) {
+      const u = this._unsubBtn;
+      this._unsubBtn = null;
+      Promise.resolve(u).then((f) => f && f()).catch(() => {});
+    }
   }
 
   set hass(hass) {
@@ -626,6 +683,7 @@ class GlowPilotPanel extends HTMLElement {
     if (first) {
       this._render();
       this._load();
+      this._subscribeButtons();
       return;
     }
     const menu = this.shadowRoot.querySelector("ha-menu-button");
@@ -768,7 +826,7 @@ class GlowPilotPanel extends HTMLElement {
     }
     const counts = d?.loaded ? {
       rooms: d.rooms.length, moods: d.rooms.reduce((a, r) => a + r.own_moods.length, 0) || "",
-      migration: d.migration.filter((m) => !m.covered && m.state === "on").length || "", routines: "", log: "",
+      migration: d.migration.filter((m) => !m.covered && m.state === "on").length || "", routines: "", log: "", buttons: "",
     } : {};
     const menu = customElements.get("ha-menu-button") ? "<ha-menu-button></ha-menu-button>" : "";
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
@@ -833,7 +891,14 @@ class GlowPilotPanel extends HTMLElement {
       <div class="list">${d.unassigned.map((u) => `<div class="unas"><span class="dot ${this._isOn(u.entity_id) ? "on" : ""}"></span>${esc(u.name)}<code>${esc(u.entity_id)}</code></div>`).join("")}</div>
       <div style="margin-top:10px"><a class="btn sm" href="/config/areas" target="_top"><ha-icon icon="mdi:sofa-outline"></ha-icon>${esc(t.openAreas)}</a></div>
     </div>` : "";
-    return `${night}
+    const plugs = (d.plugs || []).length ? `<div class="glass">
+      <div class="h"><ha-icon icon="mdi:power-socket-eu"></ha-icon>${esc(t.plugs)}<span class="r pill dim">${d.plugs.length}</span></div>
+      <div class="hint">${esc(t.plugsHint)}</div>
+      ${d.plugs.map((p) => `<div class="set"><span class="si"><ha-icon icon="mdi:led-strip-variant"></ha-icon></span><span class="sl"><div class="sn">${esc(p.name)}</div><div class="sh">${esc(p.area)}</div></span>
+        <button class="btn sm" data-act="plug-no" data-entity="${esc(p.entity_id)}">${esc(t.plugNo)}</button>
+        <button class="btn sm on" data-act="plug-take" data-entity="${esc(p.entity_id)}">${esc(t.plugTake)}</button></div>`).join("")}
+    </div>` : "";
+    return `${plugs}${night}
       <div class="sec">${esc(t.roomsOn(lit, d.rooms.length))}</div>
       <div class="cols"><div class="list">${rows.slice(0, half).join("")}</div><div class="list">${rows.slice(half).join("")}</div></div>
       ${unas}`;
@@ -890,9 +955,25 @@ class GlowPilotPanel extends HTMLElement {
         <div class="set col"><span class="si"><ha-icon icon="mdi:palette-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.lamp)}</div></span>
           <div class="ctrl">${lampSel}</div></div>
       </div>
+      ${this._moodsCard(r)}
       ${this._settingsCard(r)}
       <div class="card2"><div class="sec">${esc(t.lights)}</div>${lights}</div>
     </div></div>`;
+  }
+
+  // ----- which built-in moods the room offers: what fits it by itself, or the owner's choice -----
+
+  _moodsCard(r) {
+    const t = this.t;
+    if (!r.mood_list) return "";
+    const chips = r.mood_list.map((m) => {
+      const look = MOOD_LOOK[m.key] || OWN_LOOK;
+      return `<button class="mchip ${m.shown ? "on" : ""}" data-act="mood-shown" data-area="${esc(r.area_id)}" data-mood="${esc(m.key)}"
+        data-shown="${m.shown ? "0" : "1"}" aria-pressed="${m.shown}"><ha-icon icon="${look.icon}"></ha-icon>${esc(t.moodNames[m.key] || m.key)}</button>`;
+    }).join("");
+    return `<div class="card2"><div class="set col"><span class="si"><ha-icon icon="mdi:palette-swatch-outline"></ha-icon></span>
+      <span class="sl"><div class="sn">${esc(t.moodsRow)}</div><div class="sh">${esc(t.moodsHint)}</div></span>
+      <div class="mchips">${chips}</div></div></div>`;
   }
 
   // ----- room settings: own > learned > default -----
@@ -962,12 +1043,40 @@ class GlowPilotPanel extends HTMLElement {
     return `<div class="card2"><div class="sec">${esc(t.settings)}</div><div class="hint">${esc(t.settingsHint)}</div>
       ${stepRow("timeout_min", 1, 120)}
       ${hasLux ? stepRow("lux_below", 5, 1000) : ""}
+      ${hasLux ? this._lightTest(r) : ""}
       ${slider("max_pct")}${slider("day_pct")}${slider("min_pct")}${slider("night_pct")}
       ${toggle("warn", !!V.warn.value, V.warn.value ? t.warnHint(warnPct) : "")}
       ${hum.length || V.humidity_hold_above.learned != null ? toggle("humidity_hold_above", humOn, "", humExtra) : ""}
       <div class="vf"><div class="vn">${esc(t.v.auto_on_lights)}</div>${checks}${this._vsub(r, "auto_on_lights")}</div>
       ${anyOwn || lamp ? `<div class="vfoot"><span class="lbl">${esc(lamp)}</span>${anyOwn ? `<button class="btn sm" data-act="vreset-all" data-area="${a}"><ha-icon icon="mdi:restore"></ha-icon>${esc(t.resetAll)}</button>` : ""}</div>` : ""}
     </div>`;
+  }
+
+  /** The room's light test: what its sensor sees of the lamps, and a button to measure it. */
+  _lightTest(r) {
+    const t = this.t, lt = r.light_test || {}, a = esc(r.area_id);
+    let body = "";
+    if (lt.running) {
+      body = `<div class="hint">${esc(t.ltRunning(lt.running.step, lt.running.of, lt.running.pct))}</div>`;
+      body += `<div class="hint" style="font-weight:600">${esc(t.ltWalk)}</div>`;
+      clearTimeout(this._ltTimer);
+      this._ltTimer = setTimeout(() => this._load(), 4000);
+    } else {
+      const m = lt.measured, res = lt.result;
+      if (m?.points && Object.keys(m.points).length) {
+        const pts = Object.entries(m.points).sort((x, y) => +x[0] - +y[0])
+          .map(([p, v]) => `${p} % +${Math.round(v * 10) / 10} lx`).join(" · ");
+        const when = (m.time || res?.time || "").replace("T", " ");
+        body += `<div class="hint">${esc(t.ltMeasured(when))} ${esc(pts)}</div>`;
+        if (lt.seen === false) body += `<div class="hint">${esc(t.ltBlind)}</div>`;
+        else body += `<div class="hint">${esc(t.ltSeen)} ${esc(t.ltDaily)}</div>`;
+      } else {
+        body += `<div class="hint">${esc(t.ltHint)} ${esc(t.ltDaily)}</div>`;
+      }
+      if (lt.error) body += `<div class="hint" style="color:var(--error-color,#db4437)">${esc(t.ltErr[lt.error] || lt.error)}</div>`;
+      body += `<button class="btn sm" data-act="light-test" data-area="${a}"><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon>${esc(m?.points ? t.ltAgain : t.ltRun)}</button>`;
+    }
+    return `<div class="vf"><div class="vn">${esc(t.ltName)}</div>${body}</div>`;
   }
 
   /** Remember an edit, show it at once and save it a moment later (several quick edits go in one call). */
@@ -1119,6 +1228,63 @@ class GlowPilotPanel extends HTMLElement {
     });
     const half = Math.ceil(rooms.length / 2);
     return `${house}<div class="cols"><div class="list">${rooms.slice(0, half).join("")}</div><div class="list">${rooms.slice(half).join("")}</div></div>`;
+  }
+
+  // ----- buttons -----
+
+  _buttons() {
+    const t = this.t;
+    const d = this._data;
+    const b = d.buttons || { remotes: [], choices: {} };
+    if (!b.remotes.length) return `<div class="glass"><div class="hint" style="margin:0">${esc(t.bNone)}</div></div>`;
+    const hit = this._hit && Date.now() - this._hit.at < 8000 ? this._hit : null;
+    const moods = [...d.builtin_moods.map((m) => [m.key, m.name])];
+    const roomsSorted = [...d.rooms].sort((a, c) => a.name.localeCompare(c.name));
+    const label = (v) => (v && v.startsWith("mood:") ? `${t.bA.mood}: ${moods.find(([k]) => k === v.slice(5))?.[1] || v.slice(5)}` : (t.bA[v] || v));
+    const remotes = b.remotes.map((r) => {
+      const rows = r.buttons.map((x) => {
+        const on = hit && hit.key === x.key;
+        const areaSel = `<select data-bkey="${esc(x.key)}" data-bkind="area" aria-label="${esc(t.bRoom)}">
+          <option value="" ${x.area_id ? "" : "selected"}>${esc(t.bRoomAuto(x.auto_area))}</option>
+          ${roomsSorted.map((rm) => `<option value="${esc(rm.area_id)}" ${x.area_id === rm.area_id ? "selected" : ""}>${esc(rm.name)}</option>`).join("")}</select>`;
+        const kinds = x.kinds.map((k) => {
+          const chosen = x.chosen[k] || "auto";
+          const opts = (b.choices[k] || ["auto"]).filter((v) => v !== "auto");
+          const moodOpts = k === "rotate" ? [] : moods.map(([key]) => `mood:${key}`);
+          const autoText = t.bAuto(label(x.auto[k]) || "–");
+          const sel = `<select data-bkey="${esc(x.key)}" data-bkind="${k}" aria-label="${esc(t.bKinds[k])}">
+            <option value="auto" ${chosen === "auto" ? "selected" : ""}>${esc(autoText)}</option>
+            ${[...opts, ...moodOpts].map((v) => `<option value="${esc(v)}" ${chosen === v ? "selected" : ""}>${esc(label(v))}</option>`).join("")}</select>`;
+          return `<div class="br ${on && hit.kind === k ? "hit" : ""}"><span class="bl">${esc(t.bKinds[k])}</span>${sel}</div>`;
+        }).join("");
+        return `<div class="bt ${on ? "hit" : ""}" data-bt="${esc(x.key)}"><div class="bh"><ha-icon icon="mdi:gesture-tap-button"></ha-icon>${esc(t.bButton(x.channel))}${on ? `<span class="pressed">${esc(t.bPressed)}</span>` : ""}</div>
+          ${x.owner ? `<div class="warn">${esc(t.bOwner(x.owner))}</div>` : !x.acts ? `<div class="warn">${esc(t.bShadow)}</div>` : ""}
+          <div class="br"><span class="bl">${esc(t.bRoom)}</span>${areaSel}</div>${kinds}</div>`;
+      }).join("");
+      return `<div class="glass"><div class="h"><ha-icon icon="mdi:remote"></ha-icon>${esc(r.name)}${r.area ? `<span class="r lbl">${esc(r.area)}</span>` : ""}</div>${rows}</div>`;
+    });
+    const half = Math.ceil(remotes.length / 2);
+    return `<div class="glass"><div class="hint" style="margin:0">${esc(t.bIntro)}</div></div>
+      <div class="cols"><div class="list">${remotes.slice(0, half).join("")}</div><div class="list">${remotes.slice(half).join("")}</div></div>`;
+  }
+
+  async _subscribeButtons() {
+    if (this._unsubBtn || !this._hass?.connection) return;
+    try {
+      this._unsubBtn = await this._hass.connection.subscribeEvents((ev) => {
+        const known = (this._data?.buttons?.remotes || []).some((r) => r.buttons.some((x) => x.key === ev.data.key && x.kinds.includes(ev.data.kind)));
+        this._hit = { key: ev.data.key, kind: ev.data.kind, at: Date.now() };
+        clearTimeout(this._hitTimer);
+        this._hitTimer = setTimeout(() => this._tab === "buttons" && this._render(), 8100);
+        if (!known) this._load();
+        if (this._tab !== "buttons") return;
+        this._render();
+        const el = this.shadowRoot.querySelector(`[data-bt="${CSS.escape(ev.data.key)}"]`);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, "glow_pilot_button_pressed");
+    } catch (err) {
+      this._unsubBtn = null;
+    }
   }
 
   // ----- 4. migration -----
@@ -1435,7 +1601,12 @@ class GlowPilotPanel extends HTMLElement {
     } else if (a === "house-night-reset") this._service("glow_pilot", "set_night", {});
     else if (a === "night-colour") this._service("glow_pilot", "set_night_colour", { colour: act.dataset.colour });
     else if (a === "night-reset") this._service("glow_pilot", "set_night", { area_id: act.dataset.area });
-    else if (a === "vreset-all") {
+    else if (a === "mood-shown") this._service("glow_pilot", "set_mood_shown", { area_id: act.dataset.area, mood: act.dataset.mood, shown: act.dataset.shown === "1" });
+    else if (a === "light-test") {
+      this._hass.callService("glow_pilot", "light_test", { area_id: act.dataset.area })
+        .catch((err) => this._toast(this.t.ltErr[err?.message] || err?.message || String(err)))
+        .finally(() => this._load());
+    } else if (a === "vreset-all") {
       if (this._pend?.area === act.dataset.area) {
         clearTimeout(this._pendTimer);
         this._pend = null;
@@ -1482,6 +1653,10 @@ class GlowPilotPanel extends HTMLElement {
     if (ds.vlight) {
       const boxes = [...this.shadowRoot.querySelectorAll(`[data-vlight][data-area="${CSS.escape(ds.area)}"]`)];
       this._queueValue(ds.area, "auto_on_lights", boxes.filter((b) => b.checked).map((b) => b.dataset.vlight));
+      return;
+    }
+    if (ds.bkey) {
+      this._blurThen(x, () => this._service("glow_pilot", "set_button", { key: ds.bkey, kind: ds.bkind, value: x.value }));
       return;
     }
     if (ds.houseNight) {

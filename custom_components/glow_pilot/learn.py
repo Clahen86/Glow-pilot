@@ -21,7 +21,8 @@ _BP_KINDS = {"single": "press", "short": "press", "press": "press", "double": "d
              "while_holding": "hold", "hold": "hold", "long": "hold"}
 _SMOKE_WORDS = ("smoke", "rog", "roeg", "rauch", "fire", "brand")
 _TV_WORDS = ("tv", "television", "fjernsyn", "fernseher")
-_BUTTON_EVENTS = ("zha_event", "hue_event")
+_BUTTON_EVENTS = ("zha_event", "hue_event", "deconz_event", "zwave_js_value_notification", "shelly.click")
+_BUTTON_DOMAINS = ("mqtt", "zha", "hue", "deconz", "zwave_js", "shelly")
 
 
 @dataclass
@@ -153,7 +154,7 @@ def _button_refs(trig: dict) -> list[tuple[str, Any, str | None]]:
         for e in _ids(trig.get("entity_id")):
             if e.startswith("event.") or (e.startswith("sensor.") and e.endswith("_action")):
                 out.append((e, None, None))
-    elif plat == "device" and trig.get("domain") in ("mqtt", "zha", "hue", "deconz") and trig.get("device_id"):
+    elif plat == "device" and trig.get("domain") in _BUTTON_DOMAINS and trig.get("device_id"):
         from .buttons import parse  # noqa: PLC0415 - avoid a cycle at import time
 
         sub = str(trig.get("subtype") or trig.get("type") or "")

@@ -15,6 +15,7 @@ from homeassistant.components.light import ColorMode, LightEntityFeature
 from homeassistant.util import color as color_util
 
 from .circadian import capabilities
+from .const import BATHROOM, BEDROOM, HALLWAY, KIDS, KITCHEN, LIVING
 
 NONE = "none"  # the select option when no mood is active
 MAX_NAME = 40
@@ -62,6 +63,29 @@ BUILTIN: dict[str, Mood] = {m.key: m for m in (
 AUTO = "auto"
 OWN_ICON = "mdi:star-four-points"
 OWN_ACCENT = "#4db6ac"
+
+
+# The built-in moods that fit each kind of room: a hallway or a bathroom needs no film or dinner light. A room of
+# another kind gets them all. Film only where there is a TV, Christmas only in December - both follow by themselves
+# (a TV moved into a room brings Film along). The owner can still switch any of them on or off per room.
+FITS: dict[str, frozenset[str]] = {
+    LIVING: frozenset({"auto", "bright", "cosy", "dinner", "night", "film", "christmas"}),
+    KITCHEN: frozenset({"auto", "bright", "cosy", "dinner", "night", "christmas"}),
+    BEDROOM: frozenset({"auto", "bright", "cosy", "night", "film"}),
+    KIDS: frozenset({"auto", "bright", "cosy", "night", "film"}),
+    BATHROOM: frozenset({"auto", "bright", "night"}),
+    HALLWAY: frozenset({"auto", "bright", "night"}),
+}
+
+
+def fits(key: str, room: str, has_tv: bool, month: int) -> bool:
+    """Does this built-in mood make sense in this room now?"""
+    if key == "film" and not has_tv:
+        return False
+    if key == "christmas" and month != 12:
+        return False
+    allowed = FITS.get(room)
+    return allowed is None or key in allowed
 
 
 def name_of(key: str, language: str) -> str:

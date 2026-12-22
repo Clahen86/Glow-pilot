@@ -41,10 +41,13 @@ def test_day_is_bright_and_neutral():
 
 def test_evening_is_warm_and_dimmer():
     t = circadian.target(_at(20), -8, "living")
-    assert (t.brightness_pct, t.kelvin, t.phase) == (60, 2500, "evening")
-    assert circadian.target(_at(20), -8, "bedroom").brightness_pct == 35
+    assert (t.brightness_pct, t.kelvin, t.phase) == (70, 2500, "evening")
+    assert circadian.target(_at(20), -8, "bedroom").brightness_pct == 60
+    assert circadian.target(_at(20), -8, "hallway").brightness_pct == 40
+    late = circadian.target(_at(22), -15, "living")  # an hour before the night: a little lower
+    assert late.brightness_pct == round(70 * 0.85)
     mid = circadian.target(_at(18), 4.5, "living")
-    assert 60 < mid.brightness_pct < 100 and 2500 < mid.kelvin < 4000
+    assert 70 < mid.brightness_pct < 100 and 2500 < mid.kelvin < 4000
 
 
 def test_night_light():

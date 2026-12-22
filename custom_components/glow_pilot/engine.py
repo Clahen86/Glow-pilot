@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections import deque
@@ -101,6 +102,12 @@ class Engine:
         self._lux_areas: dict[str, set[str]] = {}  # lux sensor -> areas
         self.lux_sample: dict[str, tuple[float, datetime]] = {}  # area -> last lux with all its lights off
         self.lamp_lux: dict[str, dict[str, float]] = {}  # area -> {"lux": lux the lit lights add at 100 %, "samples"}
+        self.light_tests: dict[str, dict[str, Any]] = {}  # area -> the light test: {"time", "points": {pct: lux}}
+        # area -> {"dark": the sensor's reading with lights off after dark, "points": {pct: lux the lamps add}}:
+        # filled by the light test and by every reading the sensor gives while the lamps burn after dark
+        self.lamp_points: dict[str, dict[str, Any]] = {}
+        self.testing: dict[str, dict[str, Any]] = {}  # area -> the light test running now: {"pct", "step", "of"}
+        self.test_errors: dict[str, str] = {}  # area -> why the last light test stopped (too_bright, changed, …)
         self._lamp_pending: dict[str, float] = {}  # area -> lux just before its lights came on
         self._lamp_timers: dict[str, Callable[[], None]] = {}
         self._day_timers: dict[str, Callable[[], None]] = {}  # area -> daylight-off check
@@ -123,6 +130,7 @@ class Engine:
         self.nights: dict[str, list[float]] = {}  # area (or "*": whole house) -> [start, end] hours (stored)
         self.night_colour: str = circadian.DEFAULT_NIGHT_COLOUR  # the night light's colour (amber, red, warm)
         self.room_values: dict[str, dict[str, Any]] = {}  # area -> own values set by the owner (stored)
+        self.plug_ignored: set[str] = set()  # lamp-like switches the owner said no to (stored)
 
     # ---------- lifecycle ----------
 
@@ -132,10 +140,16 @@ class Engine:
         for eid in data.get("ours", []):
             self.lights.setdefault(eid, LightRT()).ours = True
         self.lamp_lux = {a: dict(v) for a, v in (data.get("lamp_lux") or {}).items() if isinstance(v, dict)}
+        self.light_tests = {a: dict(v) for a, v in (data.get("light_tests") or {}).items() if isinstance(v, dict)}
+        self.lamp_points = {a: dict(v) for a, v in (data.get("lamp_points") or {}).items() if isinstance(v, dict)}
         self.own_moods = {a: dict(v) for a, v in (data.get("own_moods") or {}).items() if isinstance(v, dict)}
+        # the owner's own choice per room and built-in mood (shown or not); the rest follows the room (moods.fits)
+        self.mood_shown = {a: {k: bool(x) for k, x in v.items() if k in moods.BUILTIN}
+                           for a, v in (data.get("mood_shown") or {}).items() if isinstance(v, dict)}
         self.signals.load(data)
         self.buttons.load(data)
         self.routines.load(data)
+        self.plug_ignored = set(data.get("plug_ignored") or [])
         self.room_types = {a: t for a, t in (data.get("room_types") or {}).items() if t in ROOM_TYPES}
         if data.get("night_colour") in circadian.NIGHT_COLOURS:
             self.night_colour = data["night_colour"]
@@ -158,6 +172,9 @@ class Engine:
         bus = self.hass.bus
         self._unsubs.append(bus.async_listen("zha_event", self.buttons.zha_event))
         self._unsubs.append(bus.async_listen("hue_event", self.buttons.hue_event))
+        self._unsubs.append(bus.async_listen("deconz_event", self.buttons.deconz_event))
+        self._unsubs.append(bus.async_listen("zwave_js_value_notification", self.buttons.zwave_event))
+        self._unsubs.append(bus.async_listen("shelly.click", self.buttons.shelly_click))
         for event in (ar.EVENT_AREA_REGISTRY_UPDATED, er.EVENT_ENTITY_REGISTRY_UPDATED,
                       dr.EVENT_DEVICE_REGISTRY_UPDATED, "automation_reloaded"):
             self._unsubs.append(bus.async_listen(event, self._schedule_refresh))
@@ -374,8 +391,10 @@ class Engine:
         """What the owner's automations say per value (None: nothing learned)."""
         learned = self.learned(area)
         return {
-            "timeout_min": learned.timeout_min, "max_pct": learned.max_pct, "day_pct": learned.day_pct,
-            "night_pct": learned.night_pct, "lux_below": learned.lux_below, "min_pct": None,
+            # Brightness is never copied from the owner's automations: it follows the sun and the room's own
+            # daylight. What they set by hand in the panel still counts (own values).
+            "timeout_min": learned.timeout_min, "max_pct": None, "day_pct": None,
+            "night_pct": None, "lux_below": learned.lux_below, "min_pct": None,
             "warn": True if learned.warn_pct is not None else None,
             "humidity_hold_above": max(learned.humidity.values()) if learned.humidity else None,
             "auto_on_lights": self._auto_on_learned(area),
@@ -505,12 +524,55 @@ class Engine:
         await self.store.async_save(self._store_data())
         self._notify()
 
+    def plug_offers(self) -> list[dict[str, Any]]:
+        """Switches that look like a lamp on a plug (a LED strip, a lamp): Glow Pilot can take them as lights."""
+        out = []
+        for area_id, switches in self.disc.plugs.items():
+            for eid in switches:
+                if eid in self.plug_ignored:
+                    continue
+                st = self.hass.states.get(eid)
+                area = ar.async_get(self.hass).async_get_area(area_id)
+                out.append({"entity_id": eid, "name": (st.attributes.get("friendly_name") if st else None) or eid,
+                            "area": area.name if area else area_id})
+        return sorted(out, key=lambda x: (x["area"].casefold(), x["name"].casefold()))
+
+    async def async_take_plug(self, entity_id: str) -> str:
+        """Make the switch a light with Home Assistant's own "Change device type of a switch" helper.
+
+        The switch stays (hidden), so the owner's automations that use it keep working; removing the helper undoes it.
+        """
+        if not any(entity_id in x for x in self.disc.plugs.values()):
+            raise ServiceValidationError(f"{entity_id} isn't a switch Glow Pilot offered to take")
+        reg = er.async_get(self.hass)
+        switch = reg.async_get(entity_id)
+        area_id = switch.area_id if switch else None
+        flow = await self.hass.config_entries.flow.async_init("switch_as_x", context={"source": "user"})
+        result = await self.hass.config_entries.flow.async_configure(
+            flow["flow_id"], {"entity_id": entity_id, "target_domain": "light"})
+        if result.get("type") != "create_entry":
+            raise ServiceValidationError(f"Home Assistant didn't make {entity_id} a light")
+        await self.hass.async_block_till_done()
+        light = next((e for e in er.async_entries_for_config_entry(reg, result["result"].entry_id)
+                      if e.domain == "light"), None)
+        if light and area_id and not light.area_id:
+            reg.async_update_entity(light.entity_id, area_id=area_id)  # the switch's own room, not only its device's
+        self._notify()
+        return light.entity_id if light else ""
+
+    async def async_ignore_plug(self, entity_id: str) -> None:
+        self.plug_ignored.add(entity_id)
+        await self.store.async_save(self._store_data())
+        self._notify()
+
     def _store_data(self) -> dict[str, Any]:
         return {"control": sorted(self.control), "ours": sorted(e for e, rt in self.lights.items() if rt.ours),
-                "lamp_lux": self.lamp_lux, "own_moods": self.own_moods, **self.signals.store_data(),
+                "lamp_lux": self.lamp_lux, "light_tests": self.light_tests, "lamp_points": self.lamp_points, "own_moods": self.own_moods,
+                "mood_shown": {a: dict(v) for a, v in self.mood_shown.items() if v}, **self.signals.store_data(),
                 **self.buttons.store_data(), **self.routines.store_data(), "active_mood": dict(self.active_mood),
                 "room_types": dict(self.room_types), "nights": dict(self.nights), "night_colour": self.night_colour,
                 "room_values": {a: dict(v) for a, v in self.room_values.items() if v},
+                "plug_ignored": sorted(self.plug_ignored),
                 "comparisons": {a: list(v) for a, v in self.comparisons.items() if v}}
 
     # ---------- events ----------
@@ -688,6 +750,8 @@ class Engine:
         self._cancel_timer(area.area_id)
         if self._cancel_warning(area, trigger):
             return
+        if area.area_id in self.testing:
+            return  # the light test runs the lights now
         shadow = not self.is_control(area.area_id)
         since = dt_util.utcnow()
         watch = self._propose(area, trigger, shadow)
@@ -748,10 +812,7 @@ class Engine:
             self._decide(area, trigger, "skip", [], ", ".join(sorted(why)) or "no lights")
             return watch
         lux = self._room_lux(area, s) if s["lux_sensors"] else None
-        t = circadian.target(now, self._elevation(), area.room, s["max_pct"], lux=lux, lux_below=s["lux_below"],
-                             day_pct=s["day_pct"], night_pct=s["night_pct"], night=self.night_of(area),
-                             min_pct=s["min_pct"], night_colour=self.night_colour,
-                             cloud=None if lux is not None else self._cloud())
+        t = self.room_target(area, now, s, lux)
         extra: dict[str, Any] = {"brightness_pct": t.brightness_pct, "kelvin": t.kelvin, "basis": t.basis}
         reason = f"motion, {t.phase}"
         if t.basis == "lux":
@@ -825,14 +886,93 @@ class Engine:
                 return float(v)
         return None
 
-    def room_target(self, area: Area, now: datetime | None = None) -> circadian.Target:
-        """What the room should look like now: its light sensor, else the sun and the clouds; the night light at night."""
-        s = self.settings(area)
-        lux = self._room_lux(area, s) if s["lux_sensors"] else None
-        return circadian.target(now or dt_util.now(), self._elevation(), area.room, s["max_pct"], lux=lux,
+    def room_target(self, area: Area, now: datetime | None = None, s: dict[str, Any] | None = None,
+                    lux: float | None | bool = True) -> circadian.Target:
+        """What the room should look like now: the sun, topped up as far as the room's own daylight falls short
+        (else the clouds); the night light at night. lux: True = read the room's sensor, a number = that reading."""
+        s = s or self.settings(area)
+        if lux is True:
+            lux = self._room_lux(area, s) if s["lux_sensors"] else None
+        daylight, curve = self.daylight_scale(area, lux)
+        return circadian.target(now or dt_util.now(), self._elevation(), area.room, s["max_pct"], lux=daylight,
                                 lux_below=s["lux_below"], day_pct=s["day_pct"], night_pct=s["night_pct"],
                                 night=self.night_of(area), min_pct=s["min_pct"], night_colour=self.night_colour,
-                                cloud=None if lux is not None else self._cloud())
+                                cloud=None if daylight is not None else self._cloud(), curve=curve)
+
+    def lamp_curve(self, area: Area) -> tuple[circadian.Curve | None, float]:
+        """What the room's lamps add on its sensor per brightness, and the sensor's dark reading.
+
+        Measured on the sensor's own scale (the light test, and readings after dark while the lamps burn),
+        else from the lamps going on.
+        """
+        lp = self.lamp_points.get(area.area_id)
+        if lp and (pts := lp.get("points")):
+            curve = sorted({0.0: 0.0, **{float(p): max(0.0, float(v)) for p, v in pts.items()}}.items())
+            # Never down again with more light (a sensor's noise)
+            out, top = [], 0.0
+            for p, v in curve:
+                top = max(top, v)
+                out.append((p, top))
+            return out, float(lp.get("dark") or 0.0)
+        lamp = self.lamp_lux.get(area.area_id)
+        if lamp and lamp.get("samples", 0) >= LAMP_LUX_MIN_SAMPLES:
+            return [(0.0, 0.0), (100.0, float(lamp["lux"]))], 0.0
+        return None, 0.0
+
+    def _lamp_point(self, area_id: str, pct: int, added: float, dark: float | None, weight: float = 0.3) -> None:
+        """Remember what the lamps add at this brightness (10 % steps; a new reading moves it 30 %)."""
+        lp = self.lamp_points.setdefault(area_id, {"points": {}})
+        key = str(int(round(pct / 10) * 10))
+        old = lp["points"].get(key)
+        lp["points"][key] = round(added if old is None else old * (1 - weight) + added * weight, 1)
+        if dark is not None:
+            lp["dark"] = round(dark if lp.get("dark") is None else min(float(lp["dark"]), dark), 1)
+        lp["time"] = dt_util.now().isoformat(timespec="minutes")
+        self.store.async_delay_save(self._store_data, 5)
+
+    @callback
+    def _measure_lamps(self, area: Area, s: dict[str, Any]) -> None:
+        """After dark, a reading while the lamps have burnt steadily: what they add at their brightness.
+
+        The sensor only measures when it notices movement, so each evening gives a few readings at the levels
+        the lamps really burn at; together with the light test they fill in the sensor's own scale.
+        """
+        a_id = area.area_id
+        if a_id in self.testing or (elevation := self._elevation()) is None or elevation > -6:
+            return
+        sample, lux = self.lux_sample.get(a_id), self._lux(s)
+        if not sample or lux is None or dt_util.utcnow() - sample[1] > timedelta(minutes=LUX_SAMPLE_MAX_AGE_MIN):
+            return
+        steady = dt_util.utcnow() - timedelta(seconds=20)
+        total = 0.0
+        for light in area.lights:
+            st = self.hass.states.get(light)
+            if st is None or st.state in _BAD or st.last_updated > steady:
+                return
+            if st.state == STATE_ON:
+                b = st.attributes.get("brightness")
+                total += b / 255 if isinstance(b, (int, float)) else 1.0
+        pct = round(100 * total / len(area.lights)) if area.lights else 0
+        if pct < 5:
+            return
+        self._lamp_point(a_id, pct, lux - sample[0], sample[0])
+
+    def sensor_blind(self, area: Area) -> bool | None:
+        """Measured at 80 % or more and the lamps add next to nothing on the sensor (None: not measured yet)."""
+        curve, _dark = self.lamp_curve(area) if area.area_id in self.lamp_points else (None, 0.0)
+        high = [lux for p, lux in (curve or []) if p >= 80]
+        if not high:
+            return None
+        return max(high) < circadian.MIN_SEEN_LUX
+
+    def daylight_scale(self, area: Area, lux: float | None) -> tuple[float | None, circadian.Curve | None]:
+        """The room's daylight on its sensor's own scale (None: don't go by the sensor) and the lamps' curve."""
+        if lux is None:
+            return None, None
+        curve, dark = self.lamp_curve(area)
+        if self.sensor_blind(area):
+            return None, None  # the sensor can't see the lamps: the sun alone
+        return max(0.0, lux - dark), curve
 
     async def async_set_night_colour(self, colour: str) -> None:
         if colour not in circadian.NIGHT_COLOURS:
@@ -867,6 +1007,7 @@ class Engine:
                 self.lux_sample[area.area_id] = (lux, dt_util.utcnow())
             self._cancel_daylight(area.area_id)
             return
+        self._measure_lamps(area, s)
         self._check_daylight(area, s)
 
     # ---------- learning what the lights add to the lux reading ----------
@@ -1114,8 +1255,39 @@ class Engine:
             self.store.async_delay_save(self._store_data, 5)
             self._notify()
 
+    def mood_fits(self, area_id: str, key: str) -> bool:
+        """The built-in mood fits this room by itself: its kind, a TV in it, the month."""
+        area = self.disc.areas.get(area_id) if self.disc else None
+        has_tv = area_id in self.routines.tvs.values()
+        return moods.fits(key, area.room if area else "", has_tv, dt_util.now().month)
+
+    def mood_visible(self, area_id: str, key: str) -> bool:
+        """Offered in the room: the owner's choice, else what fits the room."""
+        chosen = self.mood_shown.get(area_id, {}).get(key)
+        return chosen if chosen is not None else self.mood_fits(area_id, key)
+
+    def builtin_moods(self, area_id: str) -> list[str]:
+        """The built-in moods offered in the room - and the one it is in now, so the select can always show it."""
+        active = self.active_mood.get(area_id)
+        return [k for k in moods.BUILTIN if self.mood_visible(area_id, k) or k == active]
+
     def mood_options(self, area_id: str) -> list[str]:
-        return [moods.NONE, *moods.BUILTIN, *sorted(self.own_moods.get(area_id, {}), key=str.casefold)]
+        return [moods.NONE, *self.builtin_moods(area_id), *sorted(self.own_moods.get(area_id, {}), key=str.casefold)]
+
+    async def async_set_mood_shown(self, area_id: str, mood: str, shown: bool | None) -> None:
+        """Show or hide a built-in mood in a room; None: back to what fits the room by itself."""
+        self.area_or_raise(area_id)
+        if mood not in moods.BUILTIN:
+            raise ServiceValidationError(f"{mood!r} is not a built-in mood")
+        chosen = self.mood_shown.setdefault(area_id, {})
+        if shown is None or shown == self.mood_fits(area_id, mood):
+            chosen.pop(mood, None)  # the same as by itself: it follows the room again (a TV, December)
+        else:
+            chosen[mood] = shown
+        if not chosen:
+            self.mood_shown.pop(area_id, None)
+        await self.store.async_save(self._store_data())
+        self._notify()
 
     def film_plan(self, area: Area, attrs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]] | None:
         """Film the way the owner's TV evening does it in this room (their lights and levels), else None."""
@@ -1207,6 +1379,128 @@ class Engine:
             cancel()
         self._warn.pop(area_id, None)
 
+    # ---------- the light test: what the room's sensor sees of its own lamps ----------
+    #
+    # Off, then 50 and 100 %, reading the room's lux sensor after each step, then everything back as it was.
+    # The readings are the sensor's own scale: a sensor in a corner that sees little counts as much as a good one.
+
+    TEST_STEPS = (0, 50, 100)
+    TEST_SETTLE_S = 6  # a transition and the first report
+    TEST_WAIT_S = 360  # many sensors report only every 5 minutes: wait for a fresh reading, at most 6 minutes
+
+    def start_light_test(self, area_id: str) -> None:
+        area = self.area_or_raise(area_id)
+        s = self.settings(area)
+        if not s["lux_sensors"]:
+            raise ServiceValidationError(f"{area.name} has no light sensor")
+        if area_id in self.testing:
+            raise ServiceValidationError(f"The light test in {area.name} is already running")
+        if (elevation := self._elevation()) is not None and elevation > -3:
+            raise ServiceValidationError("too_bright")
+        self.test_errors.pop(area_id, None)
+        self.testing[area_id] = {"pct": None, "step": 0, "of": len(self.TEST_STEPS)}
+        self._notify()
+        self.hass.async_create_background_task(self._light_test(area, s), f"glow_pilot light test {area_id}")
+
+    async def _light_test(self, area: Area, s: dict[str, Any]) -> None:
+        a_id = area.area_id
+        before = {x: self.hass.states.get(x) for x in area.lights}
+        lights = [x for x, st in before.items() if st is not None and st.state not in _BAD]
+        points: dict[str, float] = {}
+        try:
+            for i, pct in enumerate(self.TEST_STEPS):
+                self.testing[a_id] = {"pct": pct, "step": i + 1, "of": len(self.TEST_STEPS), "waiting": True}
+                self._notify()
+                sent = dt_util.utcnow()
+                if pct == 0:
+                    self._send("turn_off", {"entity_id": lights, "transition": 0}, lights, STATE_OFF)
+                else:
+                    self._send("turn_on", {"entity_id": lights, "brightness_pct": pct, "transition": 0}, lights, STATE_ON)
+                lux, fresh = await self._fresh_lux(s, sent)
+                if not self._test_kept(lights, pct):
+                    self.test_errors[a_id] = "changed"
+                    return
+                if lux is None:
+                    self.test_errors[a_id] = "no_reading"
+                    return
+                # A sensor that didn't report kept its old reading: that says nothing about this step. Off is
+                # still good when the lights were off already when it last reported.
+                if fresh or (pct == 0 and self._off_since_report(before, s)):
+                    points[str(pct)] = round(lux, 1)
+            if "0" not in points or len(points) < 2:
+                self.test_errors[a_id] = "no_reading"
+                return
+            self.light_tests[a_id] = {"time": dt_util.now().isoformat(timespec="minutes"), "points": points}
+            dark = points["0"]
+            self.lamp_points[a_id] = {"points": {}}  # a new test starts the scale afresh
+            for p, v in points.items():
+                if p != "0":
+                    self._lamp_point(a_id, int(p), v - dark, dark, weight=1.0)
+            await self.store.async_save(self._store_data())
+            seen = not self.sensor_blind(area)
+            self._decide(area, "light_test", "skip", lights,
+                         f"light test: {points}" + ("" if seen else " – the sensor can't see the lamps, the sun alone"))
+        except Exception:  # noqa: BLE001 - the lights are put back whatever happened
+            _LOGGER.exception("Light test in %s failed", area.name)
+            self.test_errors[a_id] = "failed"
+        finally:
+            self._restore_lights(before)
+            self.testing.pop(a_id, None)
+            self._notify()
+
+    def _off_since_report(self, before: dict[str, State | None], s: dict[str, Any]) -> bool:
+        """Every light was off already before the sensor's last report."""
+        reported = [st.last_updated for e in s["lux_sensors"] if (st := self.hass.states.get(e))]
+        if not reported:
+            return False
+        return all(st is None or st.state != STATE_ON and st.last_changed <= max(reported) for st in before.values())
+
+    async def _fresh_lux(self, s: dict[str, Any], sent: datetime) -> tuple[float | None, bool]:
+        """The sensor's reading, and whether it reported after the step (else the old reading after the wait)."""
+        await asyncio.sleep(self.TEST_SETTLE_S)
+        waited = self.TEST_SETTLE_S
+        while waited < self.TEST_WAIT_S:
+            states = [self.hass.states.get(e) for e in s["lux_sensors"]]
+            if any(st is not None and getattr(st, "last_reported", st.last_updated) > sent + timedelta(seconds=2)
+                   for st in states):
+                await asyncio.sleep(2)  # a second report often follows the first
+                return self._lux(s), True
+            await asyncio.sleep(5)
+            waited += 5
+        return self._lux(s), False
+
+    def _test_kept(self, lights: list[str], pct: int) -> bool:
+        """Nobody changed the lights during the step (a switch, an automation)."""
+        for x in lights:
+            st = self.hass.states.get(x)
+            if st is None or st.state in _BAD:
+                continue
+            if pct == 0 and st.state != STATE_OFF:
+                return False
+            if pct and st.state != STATE_ON:
+                return False
+            b = st.attributes.get("brightness")
+            if pct and isinstance(b, (int, float)) and abs(b / 255 * 100 - pct) > 12:
+                return False
+        return True
+
+    def _restore_lights(self, before: dict[str, State | None]) -> None:
+        for x, st in before.items():
+            if st is None or st.state in _BAD:
+                continue
+            if st.state != STATE_ON:
+                self._send("turn_off", {"entity_id": [x]}, [x], STATE_OFF)
+                continue
+            a = st.attributes
+            data: dict[str, Any] = {"entity_id": [x]}
+            if isinstance(a.get("brightness"), (int, float)):
+                data["brightness"] = a["brightness"]
+            if a.get("color_mode") == "color_temp" and a.get("color_temp_kelvin"):
+                data["color_temp_kelvin"] = a["color_temp_kelvin"]
+            elif a.get("hs_color") and a.get("color_mode") in ("hs", "xy", "rgb", "rgbw", "rgbww"):
+                data["hs_color"] = a["hs_color"]
+            self._send("turn_on", data, [x], STATE_ON)
+
     async def async_save_mood(self, area_id: str, name: str) -> str:
         area = self.area_or_raise(area_id)
         name = " ".join(name.split())
@@ -1287,9 +1581,7 @@ class Engine:
         base: circadian.Target | None = None
         if on and not lit and brightness_pct is None and kelvin is None:
             s = self.settings(area)
-            base = circadian.target(dt_util.now(), self._elevation(), area.room, s["max_pct"],
-                                    day_pct=s["day_pct"], night_pct=s["night_pct"], night=self.night_of(area),
-                                    min_pct=s["min_pct"], night_colour=self.night_colour, cloud=self._cloud())
+            base = self.room_target(area, s=s)
         for light in targets:
             a = attrs[light]
             caps = circadian.capabilities(a)
@@ -1324,10 +1616,10 @@ class Engine:
                 "min_kelvin": a.get("min_color_temp_kelvin"), "max_kelvin": a.get("max_color_temp_kelvin"),
             })
         kel = [x for x in lights if "color_temp" in x["caps"]]
-        built = [{"key": k, "name": moods.name_of(k, language), "icon": m.icon, "accent": m.accent, "own": False}
-                 for k, m in moods.BUILTIN.items()]
+        built = [{"key": k, "name": moods.name_of(k, language), "icon": moods.BUILTIN[k].icon,
+                  "accent": moods.BUILTIN[k].accent, "own": False} for k in self.builtin_moods(area.area_id)]
         own = [{"key": n, "name": n, "icon": moods.OWN_ICON, "accent": moods.OWN_ACCENT, "own": True}
-               for n in self.mood_options(area.area_id)[1 + len(moods.BUILTIN):]]
+               for n in sorted(self.own_moods.get(area.area_id, {}), key=str.casefold)]
         return {
             "area_id": area.area_id, "name": area.name, "room_type": area.room,
             "mode": "control" if self.is_control(area.area_id) else "shadow",

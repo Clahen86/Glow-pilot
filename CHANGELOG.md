@@ -6,6 +6,13 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.8.0 – 2026-12-22
+- Each room offers the moods that fit it: a hallway or bathroom gets Automatic, Bright and Night, Film only shows up in a room with a TV (and comes and goes by itself when a TV is added or removed), Christmas only in December. Show or hide any mood per room in the panel, or with `glow_pilot.set_mood_shown`. "Next mood" on a button only steps through the room's own moods
+- New Buttons tab in the panel: press a button and it lights up, then choose what press, double press, hold and turn do, and which room it works in. Also deCONZ, Z-Wave and older Shelly buttons
+- Lamps on smart plugs: the room offers switches that look like a lamp, and "Include" turns them into lights Glow Pilot can use (your automations keep working)
+- Brightness is never learned from your automations any more - only your own values in the panel count. In the evening the light follows the sun down to a calm level for the kind of room
+- With a light sensor, the lamps only add what daylight is missing. A light test per room measures what the lamps give, and Glow Pilot keeps learning it in daily use
+
 ## 0.7.1 – 2026-12-19
 - The room card: long mood names ("Christmas", "Automatic") no longer break in the middle of the word
 - README with pictures of the cards

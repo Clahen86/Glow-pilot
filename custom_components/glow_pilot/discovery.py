@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from homeassistant.const import Platform
@@ -32,6 +33,7 @@ class Discovery:
     unassigned_lights: list[str]
     area_of: dict[str, str]  # entity_id -> area_id for every entity we looked at
     groups: dict[str, list[str]] = field(default_factory=dict)  # light group -> member lights
+    plugs: dict[str, list[str]] = field(default_factory=dict)  # area id -> switches that look like a lamp on a plug
 
 
 def entity_area(entry: er.RegistryEntry, devices: dr.DeviceRegistry) -> str | None:
@@ -50,17 +52,45 @@ def _device_class(hass: HomeAssistant, entry: er.RegistryEntry) -> str | None:
     return state.attributes.get("device_class") if state else None
 
 
+# A switch whose name says it is a lamp (a LED strip or a lamp on a smart plug).
+_LAMP_WORDS = re.compile(r"(?:^|[^a-zæøå])(led|leds|lys|lyset|lampe|lamper|lamp|lamps|light|lights|licht|lampa|strip|"
+                         r"lyskæde|lyskaede|julelys|julestjerne|juletræ|juletrae|stjerne|lysslynge|loftlampe|"
+                         r"standerlampe|bordlampe|gulvlampe|natlampe|uplight|downlight)(?:$|[^a-zæøå])")
+_NOT_LAMP = re.compile(r"glow.?pilot|kontakt.?lys|lys.?sensor|child|lock|lås|led.?indicator|indicator|status.?led|"
+                       r"do.?not.?disturb|backlight|baggrundslys|motion|bevægelse|automation|nightlight.?mode")
+
+
+def _looks_like_lamp(name: str) -> bool:
+    n = name.casefold().replace("_", " ")
+    return bool(_LAMP_WORDS.search(n)) and not _NOT_LAMP.search(n)
+
+
 def discover(hass: HomeAssistant) -> Discovery:
     areas_reg, devices, entities = ar.async_get(hass), dr.async_get(hass), er.async_get(hass)
     areas: dict[str, Area] = {}
     unassigned: list[str] = []
     area_of: dict[str, str] = {}
     groups: dict[str, list[str]] = {}
+    plugs: dict[str, list[str]] = {}
+    wrapped = {str(e.options.get("entity_id")) for e in hass.config_entries.async_entries("switch_as_x")}
 
     for entry in entities.entities.values():
         if entry.disabled_by or entry.platform == DOMAIN:
             continue
         domain = entry.domain
+        if domain == Platform.SWITCH:
+            # Only switches of real devices (no helpers, no config switches) that aren't already a light.
+            if (entry.entity_id not in wrapped and entry.hidden_by is None and entry.entity_category is None
+                    and entry.platform not in ("template", "group", "switch_as_x", "input_boolean")
+                    and (area_id := entity_area(entry, devices))):
+                state = hass.states.get(entry.entity_id)
+                device = devices.async_get(entry.device_id) if entry.device_id else None
+                name = " ".join(filter(None, (entry.name, entry.original_name, entry.entity_id.split(".")[1],
+                                               state.attributes.get("friendly_name") if state else None,
+                                               (device.name_by_user or device.name) if device else None)))
+                if _looks_like_lamp(name):
+                    plugs.setdefault(area_id, []).append(entry.entity_id)
+            continue
         if domain not in (Platform.LIGHT, Platform.BINARY_SENSOR, Platform.SENSOR, Platform.MEDIA_PLAYER):
             continue
         state = hass.states.get(entry.entity_id)
@@ -100,4 +130,4 @@ def discover(hass: HomeAssistant) -> Discovery:
     for area in areas.values():
         for lst in (area.lights, area.motion, area.lux, area.media, area.humidity):
             lst.sort()
-    return Discovery(areas, sorted(unassigned), area_of, groups)
+    return Discovery(areas, sorted(unassigned), area_of, groups, {a: sorted(x) for a, x in plugs.items()})

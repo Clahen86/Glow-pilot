@@ -9,7 +9,7 @@ from typing import Any
 from homeassistant.components.light import ColorMode
 from homeassistant.util import color as color_util
 
-from .const import BEDROOM, EVENING_HOUR, KIDS, NIGHT_END_HOUR, NIGHT_START_HOUR
+from .const import BATHROOM, BEDROOM, EVENING_HOUR, HALLWAY, KIDS, KITCHEN, LIVING, NIGHT_END_HOUR, NIGHT_START_HOUR
 
 DAY_K, EVENING_K, NIGHT_K = 4000, 2500, 2200
 DAY_ELEVATION, DUSK_ELEVATION = 15.0, -6.0
@@ -75,17 +75,63 @@ def phase(now: datetime, elevation: float | None, night: Night | None = None) ->
     return "morning" if now.hour < 12 else "evening"
 
 
+# The evening level per room type: where the light ends up once the sun is down in a dark room. It follows the sun
+# down to this (never full light in the evening), then a little lower in the last two hours before the night.
+EVENING_PCT = {LIVING: 70, KITCHEN: 70, BEDROOM: 60, KIDS: 60, BATHROOM: 60, HALLWAY: 40}
+LATE_HOURS, LATE_FACTOR = 2.0, 0.7
+MIN_SEEN_LUX = 2.0  # a sensor that sees the lamps add less than this at full light can't judge them
+
+
 def low_pct(room: str) -> int:
-    """The dimmest a lit room gets outside the night: a little light when it's nearly bright enough."""
-    return 35 if room in (BEDROOM, KIDS) else 60
+    """The room's evening level: the dimmest a lit room gets outside the night (dark room, sun down)."""
+    return EVENING_PCT.get(room, 60)
 
 
-def lux_pct(lux: float, lux_below: float, room: str, max_pct: int | None, min_pct: int | None = None) -> int:
-    """Darker room, brighter light: the cap at 0 lx, the room's low level at the on-threshold and above."""
-    hi = max_pct or 100
-    lo = min(hi, min_pct if min_pct is not None else low_pct(room))
-    dark = 1.0 - min(1.0, max(0.0, lux / lux_below)) if lux_below > 0 else 1.0
-    return round(lo + (hi - lo) * dark)
+def late_factor(now: datetime, night: Night | None = None) -> float:
+    """1 until two hours before the night starts, then down to 0.7 when it starts."""
+    start = (night or DEFAULT_NIGHT)[0]
+    left = (start - (now.hour + now.minute / 60)) % 24
+    if left >= LATE_HOURS:
+        return 1.0
+    return LATE_FACTOR + (1 - LATE_FACTOR) * left / LATE_HOURS
+
+
+Curve = list[tuple[float, float]]  # (brightness %, lux the room's lamps add on its sensor), sorted, from (0, 0)
+
+
+def lamp_pct_for(added: float, curve: Curve) -> float:
+    """The brightness at which the lamps add this much on the sensor (linear between the measured points)."""
+    if added <= 0:
+        return 0.0
+    for (p0, l0), (p1, l1) in zip(curve, curve[1:]):
+        if added <= l1:
+            return p0 + (p1 - p0) * ((added - l0) / (l1 - l0) if l1 > l0 else 1.0)
+    p, top = curve[-1]
+    return min(100.0, added * p / top) if top > 0 else 100.0  # past the last measurement: in proportion
+
+
+def lamp_lux_at(pct: float, curve: Curve) -> float:
+    for (p0, l0), (p1, l1) in zip(curve, curve[1:]):
+        if pct <= p1:
+            return l0 + (l1 - l0) * ((pct - p0) / (p1 - p0) if p1 > p0 else 1.0)
+    p, top = curve[-1]
+    return top * pct / p if p > 0 else top  # past the last measurement: in proportion
+
+
+def top_up(pct: int, daylight: float, curve: Curve | None, lux_below: float | None) -> int:
+    """Only what the daylight in the room doesn't give: the lamps add the rest up to the level for the time.
+
+    With a curve (measured by the room's light test, or learned from the lamps going on) on the sensor's own
+    scale, so a sensor that sits badly counts the same as a good one. Without one: down to half at the threshold.
+    """
+    floor = max(1, round(pct * 0.3))
+    if curve and len(curve) > 1 and curve[-1][1] > 0:
+        need = lamp_lux_at(pct, curve) - max(0.0, daylight)
+        return max(floor, min(pct, round(lamp_pct_for(need, curve))))
+    if not lux_below:
+        return pct
+    frac = min(1.0, max(0.0, daylight / lux_below))
+    return max(floor, round(pct * (1 - 0.5 * frac)))
 
 
 def target(
@@ -102,11 +148,12 @@ def target(
     min_pct: int | None = None,
     night_colour: str = DEFAULT_NIGHT_COLOUR,
     cloud: float | None = None,
+    curve: Curve | None = None,
 ) -> Target:
-    """Brightness from the room's light sensor (else what the owner chose, else the sun), colour by the clock.
+    """Brightness follows the sun down to the room's evening level, topped up only as far as the room's own
+    daylight (lux: the reading without our lamps, on the sensor's own scale) falls short; colour by the clock.
 
-    At night a warm night light (the owner's night level when learned, else ~10 %). min_pct: the dimmest a lit
-    room gets outside the night (else the room type's low level).
+    At night a warm night light (~10 %). day_pct: a fixed level the owner chose. min_pct: the evening level.
     """
     if elevation is None:  # no sun entity: a rough guess from the clock
         sun = DAY_ELEVATION if 8 <= now.hour < 16 else DUSK_ELEVATION
@@ -120,14 +167,15 @@ def target(
         hs = NIGHT_COLOURS.get(night_colour, NIGHT_COLOURS[DEFAULT_NIGHT_COLOUR])
     else:
         kelvin = round(EVENING_K + (DAY_K - EVENING_K) * f)
-        if lux is not None and lux_below:
-            pct, basis = lux_pct(lux, lux_below, room, max_pct, min_pct), "lux"
-        elif day_pct is not None:
+        if day_pct is not None:
             pct, basis = day_pct, "learned"
         else:
+            # Follows the sun: full in daylight, down to the room's evening level at dusk, lower before the night
             evening_pct = min_pct if min_pct is not None else low_pct(room)
-            pct, basis = round(evening_pct + (100 - evening_pct) * f), "sun"
-            if cloud is not None and f > 0:
+            pct, basis = round((evening_pct + (100 - evening_pct) * f) * late_factor(now, night)), "sun"
+            if lux is not None:
+                pct, basis = top_up(pct, lux, curve, lux_below), "lux"
+            elif cloud is not None and f > 0:
                 # A grey day: a little brighter and a little cooler inside while the sun is up (no light sensor here)
                 c = min(1.0, max(0.0, cloud / 100))
                 pct, basis = min(100, round(pct + 20 * c * f)), "weather"
