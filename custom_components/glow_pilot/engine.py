@@ -71,6 +71,18 @@ VALUE_KEYS = ("timeout_min", "max_pct", "day_pct", "night_pct", "lux_below", "mi
 _BAD = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 
+# A lamp running an effect (Twinkly's "Molten Rainbow", a WLED preset): moods and the light of the day leave its
+# colour alone - a colour would stop the effect - and only set how bright it is.
+NO_EFFECT = {"", "none", "off", "solid", "static", "no effect", "stop"}
+COLOUR_KEYS = {"rgb_color", "rgbw_color", "rgbww_color", "hs_color", "xy_color", "color_name", "color_temp_kelvin",
+               "kelvin", "color_temp", "white", "effect"}
+
+
+def effect_on(attrs: Any) -> bool:
+    e = (attrs or {}).get("effect")
+    return e is not None and str(e).strip().lower() not in NO_EFFECT and bool((attrs or {}).get("effect_list"))
+
+
 @dataclass
 class LightRT:
     """Runtime facts about one light."""
@@ -150,6 +162,9 @@ class Engine:
         self.buttons.load(data)
         self.routines.load(data)
         self.plug_ignored = set(data.get("plug_ignored") or [])
+        # the lamps the owner picked per room and mood (only the ceiling in Film …); none picked: every lamp
+        self.mood_lights = {a: {k: [str(x) for x in v2] for k, v2 in v.items() if isinstance(v2, list)}
+                            for a, v in (data.get("mood_lights") or {}).items() if isinstance(v, dict)}
         self.room_types = {a: t for a, t in (data.get("room_types") or {}).items() if t in ROOM_TYPES}
         if data.get("night_colour") in circadian.NIGHT_COLOURS:
             self.night_colour = data["night_colour"]
@@ -573,6 +588,7 @@ class Engine:
                 "room_types": dict(self.room_types), "nights": dict(self.nights), "night_colour": self.night_colour,
                 "room_values": {a: dict(v) for a, v in self.room_values.items() if v},
                 "plug_ignored": sorted(self.plug_ignored),
+                "mood_lights": {a: dict(v) for a, v in self.mood_lights.items() if v},
                 "comparisons": {a: list(v) for a, v in self.comparisons.items() if v}}
 
     # ---------- events ----------
@@ -1289,6 +1305,30 @@ class Engine:
         await self.store.async_save(self._store_data())
         self._notify()
 
+    def mood_lamps(self, area_id: str, key: str) -> list[str] | None:
+        """The lamps the owner picked for a mood in a room - None: every lamp (nothing picked)."""
+        picked = self.mood_lights.get(area_id, {}).get(key)
+        return list(picked) if picked else None
+
+    async def async_set_mood_lamps(self, area_id: str, mood: str, lights: list[str] | None) -> None:
+        """Pick the lamps a mood sets in a room; None or every lamp: back to all of them. A lamp that is away (a
+        Christmas tree packed up) stays picked - it is there again next December."""
+        area = self.area_or_raise(area_id)
+        found = moods.find(mood, self.own_moods.get(area_id, {}))
+        if not found:
+            raise ServiceValidationError(f"No mood called {mood!r} in {area.name}")
+        mood = found[0]
+        room = self.mood_lights.setdefault(area_id, {})
+        keep = [x for x in (lights or []) if x in area.lights or x in room.get(mood, [])]
+        if not keep or set(area.lights) <= set(keep):
+            room.pop(mood, None)
+        else:
+            room[mood] = keep
+        if not room:
+            self.mood_lights.pop(area_id, None)
+        await self.store.async_save(self._store_data())
+        self._notify()
+
     def film_plan(self, area: Area, attrs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]] | None:
         """Film the way the owner's TV evening does it in this room (their lights and levels), else None."""
         learned = {x: d for light, d in self.extra.film.items()
@@ -1347,6 +1387,9 @@ class Engine:
             plan = dict(moods.builtin_payloads(moods.BUILTIN[key], attrs))
         else:
             plan = moods.own_payloads(own[key], attrs)
+        # Only the lamps the owner picked for this mood in this room; the others are left as they are
+        if (picked := self.mood_lamps(area_id, key)) is not None:
+            plan = {x: d for x, d in plan.items() if x in picked}
         control = self.is_control(area_id)
         self._cancel_warning_quietly(area_id)
         self.signals.forget(area_id)  # the mood's own colour replaces a price tint or a pulse
@@ -1614,6 +1657,8 @@ class Engine:
                 "entity_id": light, "name": a.get("friendly_name", light),
                 "caps": sorted(circadian.capabilities(a)) if st else area.caps.get(light, ["onoff"]),
                 "min_kelvin": a.get("min_color_temp_kelvin"), "max_kelvin": a.get("max_color_temp_kelvin"),
+                "effects": [x for x in (a.get("effect_list") or []) if str(x).strip().lower() not in NO_EFFECT][:40],
+                "away": not st or st.state in _BAD,
             })
         kel = [x for x in lights if "color_temp" in x["caps"]]
         built = [{"key": k, "name": moods.name_of(k, language), "icon": moods.BUILTIN[k].icon,
@@ -1630,6 +1675,7 @@ class Engine:
             "max_kelvin": max((x["max_kelvin"] or 6500 for x in kel), default=6500),
             "mood": self.active_mood.get(area.area_id),
             "moods": built + own,
+            "mood_lights": {k: list(v) for k, v in self.mood_lights.get(area.area_id, {}).items()},
             "mood_entity": entity_ids.get(f"{area.area_id}_mood"),
             "control_entity": entity_ids.get(f"{area.area_id}_control"),
         }
@@ -1637,6 +1683,19 @@ class Engine:
     # ---------- output ----------
 
     def _send(self, service: str, data: dict[str, Any], lights: list[str], expect: str) -> None:
+        if service == "turn_on" and COLOUR_KEYS & set(data):
+            # A lamp running an effect (Twinkly, WLED): a colour would stop it - only its brightness is set
+            fx = [x for x in lights if (st := self.hass.states.get(x)) and effect_on(st.attributes)]
+            if fx:
+                rest = [x for x in lights if x not in fx]
+                ids = data.get("entity_id")
+                if rest:
+                    self._send(service, {**data, "entity_id": rest if isinstance(ids, list) else rest[0]}, rest, expect)
+                lights = fx
+                data = {**{k: v for k, v in data.items() if k not in COLOUR_KEYS}, "entity_id": fx}
+                if not any(k.startswith("brightness") for k in data) and all(
+                        (st := self.hass.states.get(x)) and st.state == STATE_ON for x in fx):
+                    return  # only a colour for a lamp already on with its effect: nothing to send
         ctx = Context()
         self._ctx.append(ctx.id)
         now = time.monotonic()

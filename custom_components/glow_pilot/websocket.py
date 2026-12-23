@@ -39,7 +39,7 @@ def rooms(hass: HomeAssistant, engine: Engine, area_id: str | None = None) -> li
 
 @callback
 def async_setup(hass: HomeAssistant) -> None:
-    for cmd in (ws_rooms, ws_set_mood, ws_save_mood, ws_delete_mood, ws_room, ws_panel, ws_switch_over):
+    for cmd in (ws_rooms, ws_set_mood, ws_save_mood, ws_delete_mood, ws_room, ws_panel, ws_switch_over, ws_mood_lamps):
         websocket_api.async_register_command(hass, cmd)
 
 
@@ -140,3 +140,20 @@ async def ws_switch_over(hass, connection, msg) -> None:
         return
     connection.send_result(msg["id"], {"turned_off": turned_off,
                                        "panel": panel.payload(hass, engine, _entity_ids(hass, engine))})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/mood_lamps", vol.Required("area_id"): str, vol.Required("mood"): str,
+    vol.Optional("lights"): vol.Any(None, [str])})
+@websocket_api.async_response
+async def ws_mood_lamps(hass, connection, msg) -> None:
+    """The lamps a mood sets in a room (none or all: every lamp)."""
+    if not (engine := _engine(hass)):
+        connection.send_error(msg["id"], "not_loaded", "Glow Pilot is not loaded")
+        return
+    try:
+        await engine.async_set_mood_lamps(msg["area_id"], msg["mood"], msg.get("lights"))
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"room": rooms(hass, engine, msg["area_id"])[0]})

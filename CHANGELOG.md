@@ -6,6 +6,12 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.9.0 – 2026-12-23
+- Each lamp on its own: the room card shows the room's lamps under the moods - tap one to turn it on or off, hold it for its brightness, warmth, colour and effects
+- Pick the lamps a mood sets: hold a mood and tap its lamps (only the ceiling in Film); the others are left as they are, and the tile shows how many are in
+- Lamps running an effect (Twinkly, WLED) keep it: moods and the light of the day only set how bright they are
+- A lamp that is away (a Christmas tree packed up) is hidden and skipped, and comes back with its choices when it is plugged in again
+
 ## 0.8.1 – 2026-12-22
 - The room card fits the dashboard it sits in: on Dash Pilot it takes the design's colours, glass, corners and switches, shows no warm glow while the lights are off, and its mode note can be hidden
 

@@ -10,6 +10,9 @@ const TEXT = {
     control: "Glow Pilot runs the lights here", noRoom: (a) => `Glow Pilot has no room called “${a}” with lights.`,
     noArea: "Pick a room: area: living_room", loading: "Loading…", notLoaded: "Glow Pilot is not set up yet.",
     rooms: "Lights", roomsOn: (a, b) => `${a} of ${b} rooms on`, lights: (n) => (n === 1 ? "1 light" : `${n} lights`),
+    lamps: "Lamps", lampsIn: (m) => `Lamps in ${m}`, pickHint: "Tap the lamps this mood should set – the others are left as they are",
+    all: "All", done: "Done", effect: "Effect", colour: "Colour", holdHint: "Hold a lamp for more · hold a mood to pick its lamps",
+    some: (a, b) => `${a} of ${b} lamps`,
   },
   da: {
     moods: "Stemninger", save: "Gem stemning", name: "Navn på stemningen", ok: "Gem", cancel: "Annuller",
@@ -19,6 +22,9 @@ const TEXT = {
     control: "Glow Pilot styrer lyset her", noRoom: (a) => `Glow Pilot har intet rum med lys, der hedder „${a}“.`,
     noArea: "Vælg et rum: area: stue", loading: "Henter…", notLoaded: "Glow Pilot er ikke sat op endnu.",
     rooms: "Lys", roomsOn: (a, b) => `${a} af ${b} rum tændt`, lights: (n) => (n === 1 ? "1 lys" : `${n} lys`),
+    lamps: "Lamper", lampsIn: (m) => `Lamper i ${m}`, pickHint: "Tryk på de lamper, stemningen skal sætte – de andre bliver som de er",
+    all: "Alle", done: "Færdig", effect: "Effekt", colour: "Farve", holdHint: "Hold på en lampe for mere · hold på en stemning for at vælge dens lamper",
+    some: (a, b) => `${a} af ${b} lamper`,
   },
 };
 const AMBER = [255, 176, 64]; // default glow when the light colour is unknown
@@ -130,7 +136,7 @@ function live(hass, room) {
     options: moodState?.attributes?.options || null,
     sig: JSON.stringify([
       states.map((s) => [s.state, s.attributes.brightness, s.attributes.color_temp_kelvin, s.attributes.rgb_color,
-        s.attributes.hs_color]),
+        s.attributes.hs_color, s.attributes.effect]),
       moodState?.state, moodState?.attributes?.options, ctl?.state,
     ]),
   };
@@ -302,6 +308,28 @@ const CARD_CSS = `${BASE_CSS}
     background: rgba(255, 255, 255, .10); color: var(--gp-text); }
   .btn.pri { background: linear-gradient(90deg, #ffa21f, var(--gp-amber)); color: #2a1606; }
   .btn.warn { background: #c8473a; color: #fff; }
+  .lamps { display: flex; flex-wrap: wrap; gap: 8px; }
+  .lamp { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 10px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255, 235, 220, .12); background: rgba(255, 255, 255, .05); color: var(--gp-text); font: inherit; font-size: 14px;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+  .lamp .dot { width: 12px; height: 12px; border-radius: 50%; background: rgba(255, 255, 255, .18); flex: none; }
+  .lamp.on { background: rgba(255, 200, 120, .14); border-color: rgba(255, 210, 150, .3); }
+  .lamp.on .dot { background: var(--lc, rgb(var(--gl))); box-shadow: 0 0 10px var(--lc, rgb(var(--gl))); }
+  .lamp.fx .dot { background: conic-gradient(#ff5e7e, #ffd34d, #3ddc84, #4dc3ff, #b57bff, #ff5e7e); }
+  .lamp.pick { opacity: .45; }
+  .lamp.pick.in { opacity: 1; border-color: var(--gp-gold); }
+  .lamp.pick.in::after { content: "✓"; color: var(--gp-gold); font-weight: 700; }
+  .sheet { border-radius: 18px; padding: 12px 14px; background: rgba(0, 0, 0, .22); border: 1px solid rgba(255, 235, 220, .12); display: flex; flex-direction: column; gap: 10px; }
+  .sheet .sh { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
+  .sheet .x { background: none; border: 0; color: var(--gp-muted); font-size: 20px; cursor: pointer; min-width: 40px; min-height: 40px; }
+  .sheet .hint { font-size: 13px; color: var(--gp-muted); }
+  .sheet input[type=range] { width: 100%; accent-color: var(--gp-amber); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255, 235, 220, .14); background: rgba(255, 255, 255, .05);
+    color: var(--gp-text); font: inherit; font-size: 13px; cursor: pointer; }
+  .chip.on { border-color: var(--gp-gold); background: rgba(255, 200, 80, .16); }
+  .sw { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .25); cursor: pointer; }
+  .mood .few { position: absolute; left: 8px; top: 6px; font-size: 11px; color: var(--gp-muted); }
   .foot { display: var(--dp-gp-foot, block); text-align: center; font-size: 13px; color: var(--gp-faint); padding: 2px 8px 0; line-height: 1.35; }
   .compact { padding: 10px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
   .compact::-webkit-scrollbar { display: none; }
@@ -384,7 +412,7 @@ class GlowPilotCard extends GlowBase {
   setConfig(config) {
     if (!config || !config.area) throw new Error("area is required (area: living_room)");
     this._cfg = { compact: false, ...config };
-    this._ui = this._ui || { adding: false, confirm: null, draft: "" };
+    this._ui = this._ui || { adding: false, confirm: null, draft: "", lamp: null, pick: null };
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
@@ -398,6 +426,28 @@ class GlowPilotCard extends GlowBase {
           this._render(true);
         }
       });
+      // Holding a lamp opens its own controls; holding a mood picks the lamps it sets
+      const startHold = (ev) => {
+        const p = ev.composedPath(), hit = p.find((n) => n instanceof Element && n.matches?.("[data-lamp],[data-mood]"));
+        clearTimeout(this._holdT);
+        if (!hit || this._cfg?.compact) return;
+        this._holdXY = [ev.clientX, ev.clientY];
+        this._holdT = setTimeout(() => {
+          this._long = Date.now();
+          if (navigator.vibrate) navigator.vibrate(15);
+          if (hit.dataset.lamp) this._ui = { ...this._ui, lamp: hit.dataset.lamp, pick: null };
+          else this._ui = { ...this._ui, pick: hit.dataset.mood, lamp: null };
+          this._render(true);
+        }, 480);
+      };
+      const stopHold = () => clearTimeout(this._holdT);
+      this.shadowRoot.addEventListener("pointerdown", startHold);
+      this.shadowRoot.addEventListener("pointerup", stopHold);
+      this.shadowRoot.addEventListener("pointercancel", stopHold);
+      this.shadowRoot.addEventListener("pointermove", (ev) => {
+        if (this._holdXY && Math.hypot(ev.clientX - this._holdXY[0], ev.clientY - this._holdXY[1]) > 10) stopHold();
+      });
+      this.shadowRoot.addEventListener("contextmenu", (ev) => { if (ev.composedPath().some((n) => n instanceof Element && n.matches?.("[data-lamp],[data-mood]"))) ev.preventDefault(); });
       this.shadowRoot.addEventListener("input", (ev) => this._input(ev));
       this.shadowRoot.addEventListener("change", (ev) => this._change(ev));
       this.shadowRoot.addEventListener("submit", (ev) => {
@@ -498,6 +548,7 @@ class GlowPilotCard extends GlowBase {
           <div class="mood add" role="button" tabindex="0" data-act="add"><span class="mi"><ha-icon icon="mdi:plus-circle-outline"></ha-icon></span><span class="ml">${esc(t.save)}</span></div>
         </div>
         ${bar}
+        ${this._lampsHtml(room, t)}
         ${this._error ? `<div class="err">${esc(this._error)}</div>` : ""}
         <div class="foot">${esc(st.mode === "control" ? t.control : t.shadow)}</div>
       </div></ha-card>`;
@@ -510,12 +561,66 @@ class GlowPilotCard extends GlowBase {
     }
   }
 
+  _lampName(room, l) {
+    const n = String(this._hass.states[l.entity_id]?.attributes?.friendly_name || l.name || l.entity_id);
+    const cut = n.replace(new RegExp(`^${room.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "i"), "").trim();
+    return cut ? cut.charAt(0).toUpperCase() + cut.slice(1) : n;
+  }
+
+  /** The room's lamps: tap turns one on or off, holding it opens its own controls. A lamp that is away (a Christmas
+   *  tree packed up) isn't shown - it comes back by itself. Holding a mood picks the lamps it sets. */
+  _lampsHtml(room, t) {
+    const here = room.lights.filter((l) => { const s = this._hass.states[l.entity_id]; return s && s.state !== "unavailable"; });
+    if (!here.length) return "";
+    const ui = this._ui, pick = ui.pick && room.moods.find((m) => m.key === ui.pick);
+    const chosen = pick ? new Set(room.mood_lights?.[pick.key] || room.lights.map((l) => l.entity_id)) : null;
+    const chip = (l) => {
+      const s = this._hass.states[l.entity_id], a = s.attributes || {}, on = s.state === "on";
+      const fx = on && a.effect && !["off", "none", "solid", "static"].includes(String(a.effect).toLowerCase()) && (a.effect_list || []).length;
+      const col = on && Array.isArray(a.rgb_color) ? `--lc:rgb(${a.rgb_color.join(",")})` : "";
+      const cls = pick ? `pick ${chosen.has(l.entity_id) ? "in" : ""}` : `${on ? "on" : ""} ${fx ? "fx" : ""}`;
+      return `<button class="lamp ${cls}" ${pick ? `data-pickl="${esc(l.entity_id)}"` : `data-lamp="${esc(l.entity_id)}"`} style="${col}"><span class="dot"></span>${esc(this._lampName(room, l))}</button>`;
+    };
+    let out = `<div class="lamps" role="group" aria-label="${esc(t.lamps)}">${here.map(chip).join("")}</div>`;
+    if (pick) {
+      out = `<div class="sheet"><div class="sh">${esc(t.lampsIn(pick.name))}<button class="x" data-act="pick-done" aria-label="${esc(t.done)}">✕</button></div>
+        <div class="hint">${esc(t.pickHint)}</div>${out}
+        <div class="chips"><button class="chip" data-act="pick-all">${esc(t.all)}</button><button class="chip on" data-act="pick-done">${esc(t.done)}</button></div></div>`;
+    } else if (ui.lamp && here.some((l) => l.entity_id === ui.lamp)) {
+      out += this._lampSheet(room, here.find((l) => l.entity_id === ui.lamp), t);
+    } else {
+      out += `<div class="foot" style="padding-top:0">${esc(t.holdHint)}</div>`;
+    }
+    return out;
+  }
+
+  _lampSheet(room, l, t) {
+    const s = this._hass.states[l.entity_id], a = s.attributes || {}, on = s.state === "on", caps = l.caps || [];
+    const pct = on ? Math.max(1, Math.round((a.brightness ?? 255) / 2.55)) : 0;
+    const effects = l.effects || [], cur = String(a.effect || "");
+    const kMin = a.min_color_temp_kelvin || l.min_kelvin || 2200, kMax = a.max_color_temp_kelvin || l.max_kelvin || 6500;
+    const SW = [[255, 147, 41], [255, 197, 143], [255, 255, 255], [255, 60, 40], [255, 0, 120], [140, 60, 255], [40, 120, 255], [40, 220, 120]];
+    return `<div class="sheet"><div class="sh">${esc(this._lampName(room, l))}<button class="x" data-act="lamp-close" aria-label="${esc(t.done)}">✕</button></div>
+      ${caps.includes("brightness") ? `<div><div class="hint">${esc(t.bright)} · <span data-v="lb">${pct} %</span></div><input type="range" name="lb" min="1" max="100" value="${pct || 50}"></div>` : ""}
+      ${caps.includes("color_temp") ? `<div><div class="hint">${esc(t.warm)}</div><input type="range" name="lk" min="${kMin}" max="${kMax}" step="50" value="${a.color_temp_kelvin || Math.round((kMin + kMax) / 2)}"></div>` : ""}
+      ${caps.includes("color") ? `<div><div class="hint">${esc(t.colour)}</div><div class="chips">${SW.map((c) => `<button class="sw" data-col="${c.join(",")}" style="background:rgb(${c.join(",")})" aria-label="rgb(${c.join(",")})"></button>`).join("")}</div></div>` : ""}
+      ${effects.length ? `<div><div class="hint">${esc(t.effect)}</div><div class="chips">${effects.map((e) => `<button class="chip ${cur === e ? "on" : ""}" data-eff="${esc(e)}">${esc(String(e).replace(/^\d+\s+/, ""))}</button>`).join("")}</div></div>` : ""}
+    </div>`;
+  }
+
+  _lampCall(data) {
+    const id = this._ui.lamp;
+    if (!id) return;
+    this._hass.callService("light", "turn_on", { entity_id: id, ...data }).catch((err) => { this._error = err?.message || String(err); this._render(true); });
+  }
+
   _tile(m, active) {
     const look = moodLook(m);
     const del = m.own && !this._cfg.compact
       ? `<button class="del" data-del="${esc(m.key)}" aria-label="${esc(tr(this._hass).del)}"><ha-icon icon="mdi:close"></ha-icon></button>` : "";
     return `<div class="mood ${active ? "active" : ""}" role="button" tabindex="0" aria-pressed="${active ? "true" : "false"}" data-mood="${esc(m.key)}"
       style="--t1:${esc(look.t1)};--t2:${esc(look.t2)};--ic:${esc(look.ic)}">
+      ${this._room?.mood_lights?.[m.key] && !this._cfg.compact ? `<span class="few" title="${esc(tr(this._hass).some(this._room.mood_lights[m.key].length, this._room.lights.length))}">${this._room.mood_lights[m.key].length}/${this._room.lights.length}</span>` : ""}
       <span class="mi"><ha-icon icon="${esc(look.icon)}"></ha-icon></span><span class="ml ${Math.max(...String(m.name).split(/\s+/).map((w) => w.length)) > 8 ? "long" : ""}">${esc(m.name)}</span>${del}</div>`;
   }
 
@@ -536,6 +641,25 @@ class GlowPilotCard extends GlowBase {
       this._render(true);
       return;
     }
+    if (this._long && Date.now() - this._long < 700) return;  // the click after a hold
+    const lamp = el("[data-lamp]");
+    if (lamp) {
+      this._hass.callService("light", "toggle", { entity_id: lamp.dataset.lamp });
+      return;
+    }
+    const pl = el("[data-pickl]");
+    if (pl && this._ui.pick) {
+      const all = room.lights.map((l) => l.entity_id);
+      const cur = new Set(room.mood_lights?.[this._ui.pick] || all);
+      if (cur.has(pl.dataset.pickl)) cur.delete(pl.dataset.pickl); else cur.add(pl.dataset.pickl);
+      if (!cur.size) return;  // a mood with no lamps would do nothing
+      this._call({ type: "glow_pilot/mood_lamps", area_id: room.area_id, mood: this._ui.pick, lights: all.filter((x) => cur.has(x)) });
+      return;
+    }
+    const col = el("[data-col]");
+    if (col) { this._lampCall({ rgb_color: col.dataset.col.split(",").map(Number) }); return; }
+    const eff = el("[data-eff]");
+    if (eff) { this._lampCall({ effect: eff.dataset.eff }); return; }
     const mood = el("[data-mood]");
     if (mood) {
       this._ui.confirm = null;
@@ -544,6 +668,15 @@ class GlowPilotCard extends GlowBase {
     }
     const act = el("[data-act]")?.dataset.act;
     if (!act) return;
+    if (act === "lamp-close" || act === "pick-done") {
+      this._ui = { ...this._ui, lamp: null, pick: null };
+      this._render(true);
+      return;
+    }
+    if (act === "pick-all") {
+      this._call({ type: "glow_pilot/mood_lamps", area_id: room.area_id, mood: this._ui.pick, lights: null });
+      return;
+    }
     if (act === "toggle") {
       const on = live(this._hass, room).on > 0;
       this._call({ type: "glow_pilot/room", area_id: room.area_id, on: !on });
@@ -570,6 +703,13 @@ class GlowPilotCard extends GlowBase {
       this._ui.draft = t.value;
       return;
     }
+    if (t.name === "lb") {
+      this._dragUntil = Date.now() + 1500;
+      const v = this.shadowRoot.querySelector('[data-v="lb"]');
+      if (v) v.textContent = `${t.value} %`;
+      return;
+    }
+    if (t.name === "lk") { this._dragUntil = Date.now() + 1500; return; }
     if (t.name !== "b" && t.name !== "k") return;
     this._dragUntil = Date.now() + 1500;
     const ctl = t.closest(".ctl");
@@ -588,6 +728,11 @@ class GlowPilotCard extends GlowBase {
   _change(ev) {
     const t = ev.target;
     const room = this._room;
+    if (t.name === "lb" || t.name === "lk") {
+      this._dragUntil = Date.now() + 1200;
+      this._lampCall(t.name === "lb" ? { brightness_pct: Number(t.value) } : { color_temp_kelvin: Number(t.value) });
+      return;
+    }
     if (!room || (t.name !== "b" && t.name !== "k")) return;
     this._dragUntil = Date.now() + 1200;
     const msg = { type: "glow_pilot/room", area_id: room.area_id };
