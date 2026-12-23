@@ -6,6 +6,11 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.9.3 – 2026-12-23
+- The lamps look like the mood tiles, the same size and glass
+- Tap lamps to mark them, then tap a mood: from now on that mood sets only those lamps (mark every lamp for the whole room again)
+- One lamp marked: its own controls - on/off, brightness, warmth, colour and effects
+
 ## 0.9.2 – 2026-12-23
 - The room's lamps as tiles, like the moods: the icon glows in the lamp's own colour (a rainbow for effects), with its brightness or effect underneath
 - Tap the round icon to turn a lamp on or off, tap the tile for its controls: the card's own sliders, colours, effects - and "In the moods", where you pick which moods set the lamp
