@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.9.5 – 2026-12-23
+- The light card shows at once when a dashboard opens: the last rooms are kept on the device and brought up to date a moment after
+- All Glow Pilot cards on a page share one call for the rooms, instead of one each
+
 ## 0.9.4 – 2026-12-23
 - Zigbee bulbs' identify blinks (blink, breathe, okay …) are no longer shown as effects - only real light shows like Twinkly's
 - A star gets a star icon, a light chain the chain icon, so two Christmas lights are easy to tell apart

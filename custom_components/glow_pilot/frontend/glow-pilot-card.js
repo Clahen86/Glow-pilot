@@ -376,18 +376,40 @@ class GlowBase extends HTMLElement {
     return this._hass;
   }
 
+  // The rooms come from Glow Pilot once for every card on the page (not once per room), and the last answer is kept
+  // on this device: the card shows at once when the dashboard opens and is brought up to date a moment after
   async _load() {
     this._loading = true;
-    try {
-      const res = await this._hass.callWS({ type: "glow_pilot/rooms" });
-      this._rooms = res.rooms || [];
-      this._loaded = res.loaded !== false;
-    } catch (err) {
-      this._rooms = [];
-      this._loaded = false;
+    const kept = GlowBase._kept();
+    if (kept) {
+      this._rooms = structuredClone(kept.rooms); this._loaded = kept.loaded;
+      this._render(true);
     }
+    const res = await GlowBase._fetch(this._hass);
+    if (res) { this._rooms = structuredClone(res.rooms); this._loaded = res.loaded; }
+    else if (!this._rooms) { this._rooms = []; this._loaded = false; }
     this._loading = false;
     this._render(true);
+  }
+
+  static _kept() {
+    if (GlowBase._mem) return GlowBase._mem;
+    try { const k = JSON.parse(localStorage.getItem("glow_pilot_rooms") || "null"); if (k && Array.isArray(k.rooms)) GlowBase._mem = k; } catch (err) { /* nothing kept */ }
+    return GlowBase._mem || null;
+  }
+
+  static _fetch(hass) {
+    if (GlowBase._inflight) return GlowBase._inflight;
+    GlowBase._inflight = hass.callWS({ type: "glow_pilot/rooms" })
+      .then((res) => {
+        const v = { rooms: res.rooms || [], loaded: res.loaded !== false };
+        GlowBase._mem = v;
+        try { localStorage.setItem("glow_pilot_rooms", JSON.stringify(v)); } catch (err) { /* full */ }
+        return v;
+      })
+      .catch(() => null)
+      .finally(() => { setTimeout(() => { GlowBase._inflight = null; }, 1500); });
+    return GlowBase._inflight;
   }
 
   _replaceRoom(room) {
