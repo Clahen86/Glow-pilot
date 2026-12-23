@@ -11,7 +11,7 @@ const TEXT = {
     noArea: "Pick a room: area: living_room", loading: "Loading…", notLoaded: "Glow Pilot is not set up yet.",
     rooms: "Lights", roomsOn: (a, b) => `${a} of ${b} rooms on`, lights: (n) => (n === 1 ? "1 light" : `${n} lights`),
     lamps: "Lamps", lampsIn: (m) => `Lamps in ${m}`, pickHint: "Tap the lamps this mood should set – the others are left as they are",
-    all: "All", done: "Done", effect: "Effect", colour: "Colour", pickLink: "Pick the lamps for a mood", pickMood: "Tap the mood whose lamps you want to pick", more: "More",
+    all: "All", done: "Done", effect: "Effect", colour: "Colour", inMoods: "In the moods", inMoodsH: "The moods that set this lamp – the others leave it as it is", on: "On",
     some: (a, b) => `${a} of ${b} lamps`,
   },
   da: {
@@ -23,7 +23,7 @@ const TEXT = {
     noArea: "Vælg et rum: area: stue", loading: "Henter…", notLoaded: "Glow Pilot er ikke sat op endnu.",
     rooms: "Lys", roomsOn: (a, b) => `${a} af ${b} rum tændt`, lights: (n) => (n === 1 ? "1 lys" : `${n} lys`),
     lamps: "Lamper", lampsIn: (m) => `Lamper i ${m}`, pickHint: "Tryk på de lamper, stemningen skal sætte – de andre bliver som de er",
-    all: "Alle", done: "Færdig", effect: "Effekt", colour: "Farve", pickLink: "Vælg lamper til en stemning", pickMood: "Tryk på den stemning, du vil vælge lamper til", more: "Mere",
+    all: "Alle", done: "Færdig", effect: "Effekt", colour: "Farve", inMoods: "Med i stemningerne", inMoodsH: "De stemninger, der sætter lampen – de andre lader den være", on: "Tændt",
     some: (a, b) => `${a} af ${b} lamper`,
   },
 };
@@ -308,35 +308,44 @@ const CARD_CSS = `${BASE_CSS}
     background: rgba(255, 255, 255, .10); color: var(--gp-text); }
   .btn.pri { background: linear-gradient(90deg, #ffa21f, var(--gp-amber)); color: #2a1606; }
   .btn.warn { background: #c8473a; color: #fff; }
-  .lamps { display: flex; flex-wrap: wrap; gap: 8px; }
-  .lamp { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 10px; border-radius: 999px; cursor: pointer;
-    border: 1px solid rgba(255, 235, 220, .12); background: rgba(255, 255, 255, .05); color: var(--gp-text); font: inherit; font-size: 14px;
-    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
-  .lampw { display: inline-flex; align-items: stretch; border-radius: 999px; }
-  .lampw .lamp { border-top-right-radius: 0; border-bottom-right-radius: 0; padding-right: 10px; }
-  .lampw .more { min-width: 34px; border-radius: 0 999px 999px 0; border: 1px solid rgba(255, 235, 220, .12); border-left: 0;
-    background: rgba(255, 255, 255, .04); color: var(--gp-muted); font-size: 16px; cursor: pointer; line-height: 1; }
-  .lampw .more.open { color: var(--gp-gold); }
-  .lampw .more ha-icon { --mdc-icon-size: 20px; display: block; }
-  .plink { background: none; border: 0; color: var(--gp-muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; padding: 4px 0; align-self: center; }
-  .mood.choose { outline: 2px dashed rgba(255, 210, 150, .45); outline-offset: -4px; }
-  .lamp .dot { width: 12px; height: 12px; border-radius: 50%; background: rgba(255, 255, 255, .18); flex: none; }
-  .lamp.on { background: rgba(255, 200, 120, .14); border-color: rgba(255, 210, 150, .3); }
-  .lamp.on .dot { background: var(--lc, rgb(var(--gl))); box-shadow: 0 0 10px var(--lc, rgb(var(--gl))); }
-  .lamp.fx .dot { background: conic-gradient(#ff5e7e, #ffd34d, #3ddc84, #4dc3ff, #b57bff, #ff5e7e); }
-  .lamp.pick { opacity: .45; }
-  .lamp.pick.in { opacity: 1; border-color: var(--gp-gold); }
-  .lamp.pick.in::after { content: "✓"; color: var(--gp-gold); font-weight: 700; }
-  .sheet { border-radius: 18px; padding: 12px 14px; background: rgba(0, 0, 0, .22); border: 1px solid rgba(255, 235, 220, .12); display: flex; flex-direction: column; gap: 10px; }
-  .sheet .sh { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
-  .sheet .x { background: none; border: 0; color: var(--gp-muted); font-size: 20px; cursor: pointer; min-width: 40px; min-height: 40px; }
-  .sheet .hint { font-size: 13px; color: var(--gp-muted); }
-  .sheet input[type=range] { width: 100%; accent-color: var(--gp-amber); }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255, 235, 220, .14); background: rgba(255, 255, 255, .05);
-    color: var(--gp-text); font: inherit; font-size: 13px; cursor: pointer; }
-  .chip.on { border-color: var(--gp-gold); background: rgba(255, 200, 80, .16); }
-  .sw { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .25); cursor: pointer; }
+  .lgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .lt { position: relative; display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 10px 12px 12px; box-sizing: border-box;
+    border-radius: 18px; cursor: pointer; text-align: left; color: var(--gp-text); font: inherit; -webkit-tap-highlight-color: transparent;
+    background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 235, 220, .10); transition: background .25s, border-color .25s, transform .12s; }
+  .lt:active { transform: scale(.98); }
+  .lt.on { background: linear-gradient(135deg, rgba(var(--lc), .24), rgba(var(--lc), .07) 70%); border-color: rgba(var(--lc), .38); }
+  .lt.open { border-color: rgba(var(--lc, 255,201,77), .75); box-shadow: 0 0 0 1px rgba(var(--lc, 255,201,77), .45) inset; }
+  .lt .ic { width: 42px; height: 42px; border-radius: 50%; flex: none; display: grid; place-items: center; border: 0; padding: 0; cursor: pointer;
+    background: rgba(255, 255, 255, .09); color: var(--gp-muted); transition: background .25s, box-shadow .25s, color .25s; }
+  .lt .ic ha-icon { --mdc-icon-size: 22px; }
+  .lt.on .ic { background: rgb(var(--lc)); color: rgba(40, 20, 10, .85); box-shadow: 0 0 18px rgba(var(--lc), .65); }
+  .lt.fx.on .ic { background: conic-gradient(#ff5e7e, #ffd34d, #3ddc84, #4dc3ff, #b57bff, #ff5e7e); box-shadow: 0 0 18px rgba(255, 140, 200, .55); }
+  .lt .tx { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+  .lt .nm { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lt .st { font-size: 12px; color: var(--gp-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lt .bar { position: absolute; left: 66px; right: 14px; bottom: 8px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+  .lt .bar i { display: block; height: 100%; width: var(--p); background: rgba(var(--lc), .9); border-radius: 2px; }
+  .lsheet { border-radius: 20px; padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 12px;
+    background: linear-gradient(160deg, rgba(var(--lc, 255,201,77), .12), rgba(0, 0, 0, .25) 60%); border: 1px solid rgba(255, 235, 220, .12); }
+  .lsheet .sh { display: flex; align-items: center; gap: 12px; }
+  .lsheet .sh .big { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: rgb(var(--lc, 255,201,77)); color: rgba(40,20,10,.85);
+    box-shadow: 0 0 22px rgba(var(--lc, 255,201,77), .55); flex: none; }
+  .lsheet .sh .big.off { background: rgba(255,255,255,.09); color: var(--gp-muted); box-shadow: none; }
+  .lsheet .sh .big.fx { background: conic-gradient(#ff5e7e, #ffd34d, #3ddc84, #4dc3ff, #b57bff, #ff5e7e); }
+  .lsheet .sh .t { flex: 1; min-width: 0; } .lsheet .sh .t b { display: block; font-size: 17px; } .lsheet .sh .t small { color: var(--gp-muted); font-size: 13px; }
+  .lsheet .sh .x { background: rgba(255,255,255,.07); border: 0; color: var(--gp-muted); width: 36px; height: 36px; border-radius: 50%; cursor: pointer; display: grid; place-items: center; }
+  .lsheet .ctl .track { margin-left: 0; }
+  .lsheet .lab { font-size: 13px; color: var(--gp-muted); margin-bottom: 6px; }
+  .sws { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sw { width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .18); cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.3); padding: 0; }
+  .sw.on { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0 0 14px currentColor; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 235, 220, .14); background: rgba(255, 255, 255, .05);
+    color: var(--gp-text); font: inherit; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .pill.on { border-color: rgba(255, 201, 77, .8); background: rgba(255, 201, 77, .16); }
+  .pill.on::before { content: "✓"; color: var(--gp-gold); font-weight: 700; }
+  .pill.fxp.on::before { content: none; }
+  .pill .g { width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(#ff5e7e, #ffd34d, #3ddc84, #4dc3ff, #b57bff, #ff5e7e); }
   .mood .few { position: absolute; left: 8px; top: 6px; font-size: 11px; color: var(--gp-muted); }
   .foot { display: var(--dp-gp-foot, block); text-align: center; font-size: 13px; color: var(--gp-faint); padding: 2px 8px 0; line-height: 1.35; }
   .compact { padding: 10px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
@@ -420,7 +429,7 @@ class GlowPilotCard extends GlowBase {
   setConfig(config) {
     if (!config || !config.area) throw new Error("area is required (area: living_room)");
     this._cfg = { compact: false, ...config };
-    this._ui = this._ui || { adding: false, confirm: null, draft: "", lamp: null, pick: null, pickMode: false };
+    this._ui = this._ui || { adding: false, confirm: null, draft: "", lamp: null };
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
@@ -558,43 +567,62 @@ class GlowPilotCard extends GlowBase {
     return room.lamps || room.lights.map((l) => ({ ...l, members: [l.entity_id] }));
   }
 
-  /** The room's lamps: tap turns one on or off, ⋯ opens its own controls. A lamp that is away (a Christmas tree
-   *  packed up) isn't shown - it comes back by itself. "Pick the lamps for a mood" picks the lamps a mood sets. */
+  _lampIcon(l, a) {
+    const n = `${l.entity_id} ${a.friendly_name || ""}`.toLowerCase();
+    if ((a.effect_list || []).length > 2) return "mdi:string-lights";
+    if (/loft|ceiling|decke|plafond|spot/.test(n)) return "mdi:ceiling-light";
+    if (/strip|led|bånd|kæde|chain|lyskæde/.test(n)) return "mdi:led-strip-variant";
+    if (/stjerne|star/.test(n)) return "mdi:star-four-points-outline";
+    if (/bord|table|lampe|lamp|stand|gulv|floor/.test(n)) return "mdi:lamp";
+    return "mdi:lightbulb";
+  }
+
+  _lampLook(l) {
+    const s = this._hass.states[l.entity_id], a = s?.attributes || {}, on = s?.state === "on";
+    const fx = on && a.effect && !["off", "none", "solid", "static"].includes(String(a.effect).toLowerCase()) && (a.effect_list || []).length > 0;
+    const rgb = lightRgb(a) || AMBER, lc = vivid(lift(rgb, 0.15)).join(",");
+    const pct = on ? Math.max(1, Math.round((a.brightness ?? 255) / 2.55)) : 0;
+    return { s, a, on, fx, lc, pct };
+  }
+
+  /** The room's lamps as tiles (a light group as one): the round icon turns it on or off, the rest of the tile opens
+   *  its own controls. A lamp that is away (a Christmas tree packed up) isn't shown - it comes back by itself. */
   _lampsHtml(room, t) {
     const here = this._lamps(room).filter((l) => { const s = this._hass.states[l.entity_id]; return !l.away && s && s.state !== "unavailable"; });
     if (!here.length) return "";
-    const ui = this._ui, pick = ui.pick && room.moods.find((m) => m.key === ui.pick);
-    const chosen = pick ? new Set(room.mood_lights?.[pick.key] || room.lights.map((l) => l.entity_id)) : null;
-    const chip = (l) => {
-      const s = this._hass.states[l.entity_id], a = s.attributes || {}, on = s.state === "on";
-      const fx = on && a.effect && !["off", "none", "solid", "static"].includes(String(a.effect).toLowerCase()) && (a.effect_list || []).length;
-      const col = on && Array.isArray(a.rgb_color) ? `--lc:rgb(${a.rgb_color.join(",")})` : "";
-      const name = esc(this._lampName(room, l));
-      if (pick) return `<button class="lamp pick ${l.members.every((b) => chosen.has(b)) ? "in" : ""}" data-pickl="${esc(l.entity_id)}"><span class="dot"></span>${name}</button>`;
-      return `<span class="lampw"><button class="lamp ${on ? "on" : ""} ${fx ? "fx" : ""}" data-lamp="${esc(l.entity_id)}" style="${col}"><span class="dot"></span>${name}</button><button class="more ${ui.lamp === l.entity_id ? "open" : ""}" data-more="${esc(l.entity_id)}" aria-label="${esc(t.more)} – ${name}"><ha-icon icon="mdi:dots-horizontal"></ha-icon></button></span>`;
+    const tile = (l) => {
+      const k = this._lampLook(l), name = esc(this._lampName(room, l));
+      const st = !k.on ? t.off : k.fx ? String(k.a.effect).replace(/^\d+\s+/, "") : `${k.pct} %`;
+      return `<div class="lt ${k.on ? "on" : ""} ${k.fx ? "fx" : ""} ${this._ui.lamp === l.entity_id ? "open" : ""}" role="button" tabindex="0" data-open="${esc(l.entity_id)}" style="--lc:${k.lc};--p:${k.pct}%">
+        <button class="ic" data-lamp="${esc(l.entity_id)}" aria-label="${name}"><ha-icon icon="${this._lampIcon(l, k.a)}"></ha-icon></button>
+        <span class="tx"><span class="nm">${name}</span><span class="st">${esc(st)}</span></span>${k.on ? `<span class="bar"><i></i></span>` : ""}</div>`;
     };
-    const out = `<div class="lamps" role="group" aria-label="${esc(t.lamps)}">${here.map(chip).join("")}</div>`;
-    if (pick) {
-      return `<div class="sheet"><div class="sh">${esc(t.lampsIn(pick.name))}<button class="x" data-act="pick-done" aria-label="${esc(t.done)}">✕</button></div>
-        <div class="hint">${esc(t.pickHint)}</div>${out}
-        <div class="chips"><button class="chip" data-act="pick-all">${esc(t.all)}</button><button class="chip on" data-act="pick-done">${esc(t.done)}</button></div></div>`;
-    }
-    if (ui.pickMode) return out + `<div class="sheet"><div class="sh">${esc(t.pickMood)}<button class="x" data-act="pick-done" aria-label="${esc(t.done)}">✕</button></div></div>`;
-    if (ui.lamp && here.some((l) => l.entity_id === ui.lamp)) return out + this._lampSheet(room, here.find((l) => l.entity_id === ui.lamp), t);
-    return out + (room.moods.length ? `<button class="plink" data-act="pickmode">${esc(t.pickLink)}</button>` : "");
+    const open = this._ui.lamp && here.find((l) => l.entity_id === this._ui.lamp);
+    return `<div class="lgrid" role="group" aria-label="${esc(t.lamps)}">${here.map(tile).join("")}</div>${open ? this._lampSheet(room, open, t) : ""}`;
   }
 
   _lampSheet(room, l, t) {
-    const s = this._hass.states[l.entity_id], a = s.attributes || {}, on = s.state === "on", caps = l.caps || [];
-    const pct = on ? Math.max(1, Math.round((a.brightness ?? 255) / 2.55)) : 0;
+    const k = this._lampLook(l), a = k.a, caps = l.caps || [];
     const effects = l.effects || [], cur = String(a.effect || "");
     const kMin = a.min_color_temp_kelvin || l.min_kelvin || 2200, kMax = a.max_color_temp_kelvin || l.max_kelvin || 6500;
+    const kel = a.color_temp_kelvin || Math.round((kMin + kMax) / 2 / 50) * 50, kPos = Math.max(0, Math.min(100, ((kel - kMin) / Math.max(1, kMax - kMin)) * 100));
+    const bri = k.pct || 50;
     const SW = [[255, 147, 41], [255, 197, 143], [255, 255, 255], [255, 60, 40], [255, 0, 120], [140, 60, 255], [40, 120, 255], [40, 220, 120]];
-    return `<div class="sheet"><div class="sh">${esc(this._lampName(room, l))}<button class="x" data-act="lamp-close" aria-label="${esc(t.done)}">✕</button></div>
-      ${caps.includes("brightness") ? `<div><div class="hint">${esc(t.bright)} · <span data-v="lb">${pct} %</span></div><input type="range" name="lb" min="1" max="100" value="${pct || 50}"></div>` : ""}
-      ${caps.includes("color_temp") ? `<div><div class="hint">${esc(t.warm)}</div><input type="range" name="lk" min="${kMin}" max="${kMax}" step="50" value="${a.color_temp_kelvin || Math.round((kMin + kMax) / 2)}"></div>` : ""}
-      ${caps.includes("color") ? `<div><div class="hint">${esc(t.colour)}</div><div class="chips">${SW.map((c) => `<button class="sw" data-col="${c.join(",")}" style="background:rgb(${c.join(",")})" aria-label="rgb(${c.join(",")})"></button>`).join("")}</div></div>` : ""}
-      ${effects.length ? `<div><div class="hint">${esc(t.effect)}</div><div class="chips">${effects.map((e) => `<button class="chip ${cur === e ? "on" : ""}" data-eff="${esc(e)}">${esc(String(e).replace(/^\d+\s+/, ""))}</button>`).join("")}</div></div>` : ""}
+    const curRgb = Array.isArray(a.rgb_color) ? a.rgb_color.join(",") : "";
+    const all = room.lights.map((x) => x.entity_id);
+    const moodsIn = room.moods.map((m) => { const sel = new Set(room.mood_lights?.[m.key] || all); return { m, in: l.members.every((b) => sel.has(b)) }; });
+    return `<div class="lsheet" style="--lc:${k.lc}">
+      <div class="sh"><button class="big ${k.on ? "" : "off"} ${k.fx ? "fx" : ""}" data-lamp="${esc(l.entity_id)}" aria-label="${esc(this._lampName(room, l))}"><ha-icon icon="${this._lampIcon(l, a)}"></ha-icon></button>
+        <span class="t"><b>${esc(this._lampName(room, l))}</b><small>${esc(!k.on ? t.off : k.fx ? String(a.effect).replace(/^\d+\s+/, "") : `${t.on} · ${k.pct} %`)}</small></span>
+        <button class="x" data-act="lamp-close" aria-label="${esc(t.done)}"><ha-icon icon="mdi:close"></ha-icon></button></div>
+      ${caps.includes("brightness") ? `<div class="ctl b"><div class="row"><ha-icon icon="mdi:brightness-5"></ha-icon>${esc(t.bright)}<span class="v" data-v="b">${k.on ? k.pct : 0} %</span></div>
+        <div class="track"><div class="rail"><div class="fill" style="width:calc(15px + (100% - 30px) * ${bri} / 100)"></div></div>
+        <input type="range" name="lb" min="1" max="100" step="1" value="${bri}" aria-label="${esc(t.bright)}"><div class="knob" style="--p:${bri}"></div></div></div>` : ""}
+      ${caps.includes("color_temp") && !k.fx ? `<div class="ctl k"><div class="row"><ha-icon icon="mdi:thermometer"></ha-icon>${esc(t.warm)}<span class="v" data-v="k">${kel} K</span></div>
+        <div class="track"><div class="rail"></div><input type="range" name="lk" min="${kMin}" max="${kMax}" step="50" value="${kel}" aria-label="${esc(t.warm)}"><div class="knob" style="--p:${kPos}"></div></div></div>` : ""}
+      ${caps.includes("color") ? `<div><div class="lab">${esc(t.colour)}</div><div class="sws">${SW.map((c) => `<button class="sw ${!k.fx && curRgb === c.join(",") ? "on" : ""}" data-col="${c.join(",")}" style="background:rgb(${c.join(",")});color:rgb(${c.join(",")})" aria-label="rgb(${c.join(",")})"></button>`).join("")}</div></div>` : ""}
+      ${effects.length ? `<div><div class="lab">${esc(t.effect)}</div><div class="pills">${effects.map((e) => `<button class="pill fxp ${cur === e ? "on" : ""}" data-eff="${esc(e)}"><span class="g"></span>${esc(String(e).replace(/^\d+\s+/, ""))}</button>`).join("")}</div></div>` : ""}
+      ${room.moods.length ? `<div><div class="lab">${esc(t.inMoods)} · <span style="opacity:.8">${esc(t.inMoodsH)}</span></div><div class="pills">${moodsIn.map((x) => `<button class="pill ${x.in ? "on" : ""}" data-inmood="${esc(x.m.key)}">${esc(x.m.name)}</button>`).join("")}</div></div>` : ""}
     </div>`;
   }
 
@@ -608,7 +636,7 @@ class GlowPilotCard extends GlowBase {
     const look = moodLook(m);
     const del = m.own && !this._cfg.compact
       ? `<button class="del" data-del="${esc(m.key)}" aria-label="${esc(tr(this._hass).del)}"><ha-icon icon="mdi:close"></ha-icon></button>` : "";
-    return `<div class="mood ${active ? "active" : ""} ${this._ui?.pickMode && !this._cfg.compact ? "choose" : ""}" role="button" tabindex="0" aria-pressed="${active ? "true" : "false"}" data-mood="${esc(m.key)}"
+    return `<div class="mood ${active ? "active" : ""}" role="button" tabindex="0" aria-pressed="${active ? "true" : "false"}" data-mood="${esc(m.key)}"
       style="--t1:${esc(look.t1)};--t2:${esc(look.t2)};--ic:${esc(look.ic)}">
       ${this._room?.mood_lights?.[m.key] && !this._cfg.compact ? (() => { const L = this._lamps(this._room), sel = new Set(this._room.mood_lights[m.key]), n = L.filter((x) => x.members.every((b) => sel.has(b))).length;
         return `<span class="few" title="${esc(tr(this._hass).some(n, L.length))}">${n}/${L.length}</span>`; })() : ""}
@@ -632,25 +660,25 @@ class GlowPilotCard extends GlowBase {
       this._render(true);
       return;
     }
-    const more = el("[data-more]");
-    if (more) {
-      this._ui = { ...this._ui, lamp: this._ui.lamp === more.dataset.more ? null : more.dataset.more, pick: null, pickMode: false };
-      this._render(true);
-      return;
-    }
     const lamp = el("[data-lamp]");
     if (lamp) {
       this._hass.callService("light", "toggle", { entity_id: lamp.dataset.lamp });
       return;
     }
-    const pl = el("[data-pickl]");
-    if (pl && this._ui.pick) {
-      const all = room.lights.map((l) => l.entity_id);
-      const cur = new Set(room.mood_lights?.[this._ui.pick] || all);
-      const members = (this._lamps(room).find((l) => l.entity_id === pl.dataset.pickl) || { members: [pl.dataset.pickl] }).members;
+    const open = el("[data-open]");
+    if (open) {
+      this._ui = { ...this._ui, lamp: this._ui.lamp === open.dataset.open ? null : open.dataset.open };
+      this._render(true);
+      return;
+    }
+    const inm = el("[data-inmood]");
+    if (inm && this._ui.lamp) {
+      const all = room.lights.map((l) => l.entity_id), key = inm.dataset.inmood;
+      const cur = new Set(room.mood_lights?.[key] || all);
+      const members = (this._lamps(room).find((l) => l.entity_id === this._ui.lamp) || { members: [this._ui.lamp] }).members;
       if (members.every((b) => cur.has(b))) members.forEach((b) => cur.delete(b)); else members.forEach((b) => cur.add(b));
       if (!cur.size) return;  // a mood with no lamps would do nothing
-      this._call({ type: "glow_pilot/mood_lamps", area_id: room.area_id, mood: this._ui.pick, lights: all.filter((x) => cur.has(x)) });
+      this._call({ type: "glow_pilot/mood_lamps", area_id: room.area_id, mood: key, lights: all.filter((x) => cur.has(x)) });
       return;
     }
     const col = el("[data-col]");
@@ -658,11 +686,6 @@ class GlowPilotCard extends GlowBase {
     const eff = el("[data-eff]");
     if (eff) { this._lampCall({ effect: eff.dataset.eff }); return; }
     const mood = el("[data-mood]");
-    if (mood && this._ui.pickMode) {
-      this._ui = { ...this._ui, pickMode: false, pick: mood.dataset.mood, lamp: null };
-      this._render(true);
-      return;
-    }
     if (mood) {
       this._ui.confirm = null;
       this._call({ type: "glow_pilot/set_mood", area_id: room.area_id, mood: mood.dataset.mood });
@@ -670,18 +693,9 @@ class GlowPilotCard extends GlowBase {
     }
     const act = el("[data-act]")?.dataset.act;
     if (!act) return;
-    if (act === "pickmode") {
-      this._ui = { ...this._ui, pickMode: true, pick: null, lamp: null };
+    if (act === "lamp-close") {
+      this._ui = { ...this._ui, lamp: null };
       this._render(true);
-      return;
-    }
-    if (act === "lamp-close" || act === "pick-done") {
-      this._ui = { ...this._ui, lamp: null, pick: null, pickMode: false };
-      this._render(true);
-      return;
-    }
-    if (act === "pick-all") {
-      this._call({ type: "glow_pilot/mood_lamps", area_id: room.area_id, mood: this._ui.pick, lights: null });
       return;
     }
     if (act === "toggle") {
@@ -710,21 +724,14 @@ class GlowPilotCard extends GlowBase {
       this._ui.draft = t.value;
       return;
     }
-    if (t.name === "lb") {
-      this._dragUntil = Date.now() + 1500;
-      const v = this.shadowRoot.querySelector('[data-v="lb"]');
-      if (v) v.textContent = `${t.value} %`;
-      return;
-    }
-    if (t.name === "lk") { this._dragUntil = Date.now() + 1500; return; }
-    if (t.name !== "b" && t.name !== "k") return;
+    if (!["b", "k", "lb", "lk"].includes(t.name)) return;
     this._dragUntil = Date.now() + 1500;
     const ctl = t.closest(".ctl");
     const v = ctl.querySelector(".v");
     const lo = Number(t.min), hi = Number(t.max);
     const p = ((Number(t.value) - lo) / Math.max(1, hi - lo)) * 100;
     ctl.querySelector(".knob").style.setProperty("--p", p);
-    if (t.name === "b") {
+    if (t.name === "b" || t.name === "lb") {
       ctl.querySelector(".fill").style.width = `calc(15px + (100% - 30px) * ${p} / 100)`;
       v.textContent = `${t.value} %`;
     } else {

@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.9.2 – 2026-12-23
+- The room's lamps as tiles, like the moods: the icon glows in the lamp's own colour (a rainbow for effects), with its brightness or effect underneath
+- Tap the round icon to turn a lamp on or off, tap the tile for its controls: the card's own sliders, colours, effects - and "In the moods", where you pick which moods set the lamp
+
 ## 0.9.1 – 2026-12-23
 - Lamps are shown as their light group (the ceiling's four bulbs as one), and picking a group for a mood picks its bulbs
 - No more holding: holding a card is for moving it on the dashboard. The small ⋯ next to a lamp opens its controls, and "Pick the lamps for a mood" picks a mood's lamps
