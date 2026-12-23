@@ -73,7 +73,9 @@ _BAD = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 # A lamp running an effect (Twinkly's "Molten Rainbow", a WLED preset): moods and the light of the day leave its
 # colour alone - a colour would stop the effect - and only set how bright it is.
-NO_EFFECT = {"", "none", "off", "solid", "static", "no effect", "stop"}
+# Zigbee bulbs list their identify blinks as effects (Zigbee2MQTT, ZHA): no light show - never offered or kept
+NO_EFFECT = {"", "none", "off", "solid", "static", "no effect", "stop",
+             "blink", "breathe", "okay", "channel_change", "finish_effect", "stop_effect"}
 COLOUR_KEYS = {"rgb_color", "rgbw_color", "rgbww_color", "hs_color", "xy_color", "color_name", "color_temp_kelvin",
                "kelvin", "color_temp", "white", "effect"}
 

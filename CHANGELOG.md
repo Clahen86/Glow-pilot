@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.9.4 – 2026-12-23
+- Zigbee bulbs' identify blinks (blink, breathe, okay …) are no longer shown as effects - only real light shows like Twinkly's
+- A star gets a star icon, a light chain the chain icon, so two Christmas lights are easy to tell apart
+
 ## 0.9.3 – 2026-12-23
 - The lamps look like the mood tiles, the same size and glass
 - Tap lamps to mark them, then tap a mood: from now on that mood sets only those lamps (mark every lamp for the whole room again)

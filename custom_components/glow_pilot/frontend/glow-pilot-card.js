@@ -27,6 +27,9 @@ const TEXT = {
     some: (a, b) => `${a} af ${b} lamper`,
   },
 };
+// Zigbee bulbs list their identify blinks as effects ("blink", "okay" …): not a light show, never offered
+const NO_FX = ["", "none", "off", "solid", "static", "no effect", "stop", "blink", "breathe", "okay", "channel_change", "finish_effect", "stop_effect"];
+const realFx = (list) => (list || []).filter((e) => !NO_FX.includes(String(e).trim().toLowerCase()));
 const AMBER = [255, 176, 64]; // default glow when the light colour is unknown
 const OFF_GLOW = [150, 120, 110]; // dim neutral when everything is off
 
@@ -576,7 +579,8 @@ class GlowPilotCard extends GlowBase {
 
   _lampIcon(l, a) {
     const n = `${l.entity_id} ${a.friendly_name || ""}`.toLowerCase();
-    if ((a.effect_list || []).length > 2) return "mdi:string-lights";
+    if (/stjerne|star|stern|étoile/.test(n)) return "mdi:star-four-points-outline";
+    if (realFx(a.effect_list).length) return "mdi:string-lights";
     if (/loft|ceiling|decke|plafond|spot/.test(n)) return "mdi:ceiling-light";
     if (/strip|led|bånd|kæde|chain|lyskæde/.test(n)) return "mdi:led-strip-variant";
     if (/stjerne|star/.test(n)) return "mdi:star-four-points-outline";
@@ -586,7 +590,7 @@ class GlowPilotCard extends GlowBase {
 
   _lampLook(l) {
     const s = this._hass.states[l.entity_id], a = s?.attributes || {}, on = s?.state === "on";
-    const fx = on && a.effect && !["off", "none", "solid", "static"].includes(String(a.effect).toLowerCase()) && (a.effect_list || []).length > 0;
+    const fx = on && a.effect && realFx([a.effect]).length > 0 && realFx(a.effect_list).length > 0;
     const rgb = lightRgb(a) || AMBER, lc = vivid(lift(rgb, 0.15)).join(",");
     const pct = on ? Math.max(1, Math.round((a.brightness ?? 255) / 2.55)) : 0;
     return { s, a, on, fx, lc, pct };
@@ -613,7 +617,7 @@ class GlowPilotCard extends GlowBase {
 
   _lampSheet(room, l, t) {
     const k = this._lampLook(l), a = k.a, caps = l.caps || [];
-    const effects = l.effects || [], cur = String(a.effect || "");
+    const effects = realFx(l.effects), cur = String(a.effect || "");
     const kMin = a.min_color_temp_kelvin || l.min_kelvin || 2200, kMax = a.max_color_temp_kelvin || l.max_kelvin || 6500;
     const kel = a.color_temp_kelvin || Math.round((kMin + kMax) / 2 / 50) * 50, kPos = Math.max(0, Math.min(100, ((kel - kMin) / Math.max(1, kMax - kMin)) * 100));
     const bri = k.pct || 50;

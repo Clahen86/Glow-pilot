@@ -83,3 +83,9 @@ async def test_lamps_as_their_groups(hass, tmp_path, freezer):
     names = {x["entity_id"]: x["members"] for x in room["lamps"]}
     assert names["light.ceiling_group"] == ["light.bulb_1", "light.bulb_2"]
     assert "light.bulb_1" not in names and names["light.sofa"] == ["light.sofa"]
+
+
+def test_identify_blinks_are_no_effect():
+    """Zigbee bulbs list blink/okay/breathe as effects: not a light show - not kept, not offered."""
+    z = {"effect_list": ["blink", "breathe", "okay", "channel_change", "finish_effect", "stop_effect"], "effect": "breathe"}
+    assert not effect_on(z)
