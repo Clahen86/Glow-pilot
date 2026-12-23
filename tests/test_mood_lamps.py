@@ -65,3 +65,21 @@ async def test_the_tree_keeps_its_effect(hass, tmp_path, freezer):
     e.apply_mood(living, "cosy")
     await hass.async_block_till_done()
     assert not any("light.tree" in c.data["entity_id"] for c in on)
+
+
+async def test_lamps_as_their_groups(hass, tmp_path, freezer):
+    """The ceiling's bulbs as one lamp: its light group - picking it for a mood picks its bulbs."""
+    freezer.move_to("2026-12-13 19:00:00+00:00")
+    home(hass)
+    add(hass, "light.bulb_1", "Living room", **CT)
+    add(hass, "light.bulb_2", "Living room", **CT)
+    add(hass, "light.ceiling_group", "Living room", "on", **CT)
+    hass.states.async_set("light.ceiling_group", "on", {**CT, "entity_id": ["light.bulb_1", "light.bulb_2"]})
+    entry = await setup(hass, tmp_path)
+    e = entry.runtime_data
+    living = _area(e, "Living room")
+    from custom_components.glow_pilot.websocket import rooms
+    room = rooms(hass, e, living)[0]
+    names = {x["entity_id"]: x["members"] for x in room["lamps"]}
+    assert names["light.ceiling_group"] == ["light.bulb_1", "light.bulb_2"]
+    assert "light.bulb_1" not in names and names["light.sofa"] == ["light.sofa"]

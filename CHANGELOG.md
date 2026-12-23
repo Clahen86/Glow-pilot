@@ -6,6 +6,10 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.9.1 – 2026-12-23
+- Lamps are shown as their light group (the ceiling's four bulbs as one), and picking a group for a mood picks its bulbs
+- No more holding: holding a card is for moving it on the dashboard. The small ⋯ next to a lamp opens its controls, and "Pick the lamps for a mood" picks a mood's lamps
+
 ## 0.9.0 – 2026-12-23
 - Each lamp on its own: the room card shows the room's lamps under the moods - tap one to turn it on or off, hold it for its brightness, warmth, colour and effects
 - Pick the lamps a mood sets: hold a mood and tap its lamps (only the ceiling in Film); the others are left as they are, and the tile shows how many are in

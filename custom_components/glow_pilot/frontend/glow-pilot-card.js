@@ -11,7 +11,7 @@ const TEXT = {
     noArea: "Pick a room: area: living_room", loading: "Loading…", notLoaded: "Glow Pilot is not set up yet.",
     rooms: "Lights", roomsOn: (a, b) => `${a} of ${b} rooms on`, lights: (n) => (n === 1 ? "1 light" : `${n} lights`),
     lamps: "Lamps", lampsIn: (m) => `Lamps in ${m}`, pickHint: "Tap the lamps this mood should set – the others are left as they are",
-    all: "All", done: "Done", effect: "Effect", colour: "Colour", holdHint: "Hold a lamp for more · hold a mood to pick its lamps",
+    all: "All", done: "Done", effect: "Effect", colour: "Colour", pickLink: "Pick the lamps for a mood", pickMood: "Tap the mood whose lamps you want to pick", more: "More",
     some: (a, b) => `${a} of ${b} lamps`,
   },
   da: {
@@ -23,7 +23,7 @@ const TEXT = {
     noArea: "Vælg et rum: area: stue", loading: "Henter…", notLoaded: "Glow Pilot er ikke sat op endnu.",
     rooms: "Lys", roomsOn: (a, b) => `${a} af ${b} rum tændt`, lights: (n) => (n === 1 ? "1 lys" : `${n} lys`),
     lamps: "Lamper", lampsIn: (m) => `Lamper i ${m}`, pickHint: "Tryk på de lamper, stemningen skal sætte – de andre bliver som de er",
-    all: "Alle", done: "Færdig", effect: "Effekt", colour: "Farve", holdHint: "Hold på en lampe for mere · hold på en stemning for at vælge dens lamper",
+    all: "Alle", done: "Færdig", effect: "Effekt", colour: "Farve", pickLink: "Vælg lamper til en stemning", pickMood: "Tryk på den stemning, du vil vælge lamper til", more: "Mere",
     some: (a, b) => `${a} af ${b} lamper`,
   },
 };
@@ -312,6 +312,14 @@ const CARD_CSS = `${BASE_CSS}
   .lamp { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 10px; border-radius: 999px; cursor: pointer;
     border: 1px solid rgba(255, 235, 220, .12); background: rgba(255, 255, 255, .05); color: var(--gp-text); font: inherit; font-size: 14px;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+  .lampw { display: inline-flex; align-items: stretch; border-radius: 999px; }
+  .lampw .lamp { border-top-right-radius: 0; border-bottom-right-radius: 0; padding-right: 10px; }
+  .lampw .more { min-width: 34px; border-radius: 0 999px 999px 0; border: 1px solid rgba(255, 235, 220, .12); border-left: 0;
+    background: rgba(255, 255, 255, .04); color: var(--gp-muted); font-size: 16px; cursor: pointer; line-height: 1; }
+  .lampw .more.open { color: var(--gp-gold); }
+  .lampw .more ha-icon { --mdc-icon-size: 20px; display: block; }
+  .plink { background: none; border: 0; color: var(--gp-muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; padding: 4px 0; align-self: center; }
+  .mood.choose { outline: 2px dashed rgba(255, 210, 150, .45); outline-offset: -4px; }
   .lamp .dot { width: 12px; height: 12px; border-radius: 50%; background: rgba(255, 255, 255, .18); flex: none; }
   .lamp.on { background: rgba(255, 200, 120, .14); border-color: rgba(255, 210, 150, .3); }
   .lamp.on .dot { background: var(--lc, rgb(var(--gl))); box-shadow: 0 0 10px var(--lc, rgb(var(--gl))); }
@@ -412,7 +420,7 @@ class GlowPilotCard extends GlowBase {
   setConfig(config) {
     if (!config || !config.area) throw new Error("area is required (area: living_room)");
     this._cfg = { compact: false, ...config };
-    this._ui = this._ui || { adding: false, confirm: null, draft: "", lamp: null, pick: null };
+    this._ui = this._ui || { adding: false, confirm: null, draft: "", lamp: null, pick: null, pickMode: false };
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
@@ -426,28 +434,6 @@ class GlowPilotCard extends GlowBase {
           this._render(true);
         }
       });
-      // Holding a lamp opens its own controls; holding a mood picks the lamps it sets
-      const startHold = (ev) => {
-        const p = ev.composedPath(), hit = p.find((n) => n instanceof Element && n.matches?.("[data-lamp],[data-mood]"));
-        clearTimeout(this._holdT);
-        if (!hit || this._cfg?.compact) return;
-        this._holdXY = [ev.clientX, ev.clientY];
-        this._holdT = setTimeout(() => {
-          this._long = Date.now();
-          if (navigator.vibrate) navigator.vibrate(15);
-          if (hit.dataset.lamp) this._ui = { ...this._ui, lamp: hit.dataset.lamp, pick: null };
-          else this._ui = { ...this._ui, pick: hit.dataset.mood, lamp: null };
-          this._render(true);
-        }, 480);
-      };
-      const stopHold = () => clearTimeout(this._holdT);
-      this.shadowRoot.addEventListener("pointerdown", startHold);
-      this.shadowRoot.addEventListener("pointerup", stopHold);
-      this.shadowRoot.addEventListener("pointercancel", stopHold);
-      this.shadowRoot.addEventListener("pointermove", (ev) => {
-        if (this._holdXY && Math.hypot(ev.clientX - this._holdXY[0], ev.clientY - this._holdXY[1]) > 10) stopHold();
-      });
-      this.shadowRoot.addEventListener("contextmenu", (ev) => { if (ev.composedPath().some((n) => n instanceof Element && n.matches?.("[data-lamp],[data-mood]"))) ev.preventDefault(); });
       this.shadowRoot.addEventListener("input", (ev) => this._input(ev));
       this.shadowRoot.addEventListener("change", (ev) => this._change(ev));
       this.shadowRoot.addEventListener("submit", (ev) => {
@@ -567,10 +553,15 @@ class GlowPilotCard extends GlowBase {
     return cut ? cut.charAt(0).toUpperCase() + cut.slice(1) : n;
   }
 
-  /** The room's lamps: tap turns one on or off, holding it opens its own controls. A lamp that is away (a Christmas
-   *  tree packed up) isn't shown - it comes back by itself. Holding a mood picks the lamps it sets. */
+  /** The lamps as the owner knows them: a light group as one (the ceiling's bulbs), the rest on their own. */
+  _lamps(room) {
+    return room.lamps || room.lights.map((l) => ({ ...l, members: [l.entity_id] }));
+  }
+
+  /** The room's lamps: tap turns one on or off, ⋯ opens its own controls. A lamp that is away (a Christmas tree
+   *  packed up) isn't shown - it comes back by itself. "Pick the lamps for a mood" picks the lamps a mood sets. */
   _lampsHtml(room, t) {
-    const here = room.lights.filter((l) => { const s = this._hass.states[l.entity_id]; return s && s.state !== "unavailable"; });
+    const here = this._lamps(room).filter((l) => { const s = this._hass.states[l.entity_id]; return !l.away && s && s.state !== "unavailable"; });
     if (!here.length) return "";
     const ui = this._ui, pick = ui.pick && room.moods.find((m) => m.key === ui.pick);
     const chosen = pick ? new Set(room.mood_lights?.[pick.key] || room.lights.map((l) => l.entity_id)) : null;
@@ -578,20 +569,19 @@ class GlowPilotCard extends GlowBase {
       const s = this._hass.states[l.entity_id], a = s.attributes || {}, on = s.state === "on";
       const fx = on && a.effect && !["off", "none", "solid", "static"].includes(String(a.effect).toLowerCase()) && (a.effect_list || []).length;
       const col = on && Array.isArray(a.rgb_color) ? `--lc:rgb(${a.rgb_color.join(",")})` : "";
-      const cls = pick ? `pick ${chosen.has(l.entity_id) ? "in" : ""}` : `${on ? "on" : ""} ${fx ? "fx" : ""}`;
-      return `<button class="lamp ${cls}" ${pick ? `data-pickl="${esc(l.entity_id)}"` : `data-lamp="${esc(l.entity_id)}"`} style="${col}"><span class="dot"></span>${esc(this._lampName(room, l))}</button>`;
+      const name = esc(this._lampName(room, l));
+      if (pick) return `<button class="lamp pick ${l.members.every((b) => chosen.has(b)) ? "in" : ""}" data-pickl="${esc(l.entity_id)}"><span class="dot"></span>${name}</button>`;
+      return `<span class="lampw"><button class="lamp ${on ? "on" : ""} ${fx ? "fx" : ""}" data-lamp="${esc(l.entity_id)}" style="${col}"><span class="dot"></span>${name}</button><button class="more ${ui.lamp === l.entity_id ? "open" : ""}" data-more="${esc(l.entity_id)}" aria-label="${esc(t.more)} – ${name}"><ha-icon icon="mdi:dots-horizontal"></ha-icon></button></span>`;
     };
-    let out = `<div class="lamps" role="group" aria-label="${esc(t.lamps)}">${here.map(chip).join("")}</div>`;
+    const out = `<div class="lamps" role="group" aria-label="${esc(t.lamps)}">${here.map(chip).join("")}</div>`;
     if (pick) {
-      out = `<div class="sheet"><div class="sh">${esc(t.lampsIn(pick.name))}<button class="x" data-act="pick-done" aria-label="${esc(t.done)}">✕</button></div>
+      return `<div class="sheet"><div class="sh">${esc(t.lampsIn(pick.name))}<button class="x" data-act="pick-done" aria-label="${esc(t.done)}">✕</button></div>
         <div class="hint">${esc(t.pickHint)}</div>${out}
         <div class="chips"><button class="chip" data-act="pick-all">${esc(t.all)}</button><button class="chip on" data-act="pick-done">${esc(t.done)}</button></div></div>`;
-    } else if (ui.lamp && here.some((l) => l.entity_id === ui.lamp)) {
-      out += this._lampSheet(room, here.find((l) => l.entity_id === ui.lamp), t);
-    } else {
-      out += `<div class="foot" style="padding-top:0">${esc(t.holdHint)}</div>`;
     }
-    return out;
+    if (ui.pickMode) return out + `<div class="sheet"><div class="sh">${esc(t.pickMood)}<button class="x" data-act="pick-done" aria-label="${esc(t.done)}">✕</button></div></div>`;
+    if (ui.lamp && here.some((l) => l.entity_id === ui.lamp)) return out + this._lampSheet(room, here.find((l) => l.entity_id === ui.lamp), t);
+    return out + (room.moods.length ? `<button class="plink" data-act="pickmode">${esc(t.pickLink)}</button>` : "");
   }
 
   _lampSheet(room, l, t) {
@@ -618,9 +608,10 @@ class GlowPilotCard extends GlowBase {
     const look = moodLook(m);
     const del = m.own && !this._cfg.compact
       ? `<button class="del" data-del="${esc(m.key)}" aria-label="${esc(tr(this._hass).del)}"><ha-icon icon="mdi:close"></ha-icon></button>` : "";
-    return `<div class="mood ${active ? "active" : ""}" role="button" tabindex="0" aria-pressed="${active ? "true" : "false"}" data-mood="${esc(m.key)}"
+    return `<div class="mood ${active ? "active" : ""} ${this._ui?.pickMode && !this._cfg.compact ? "choose" : ""}" role="button" tabindex="0" aria-pressed="${active ? "true" : "false"}" data-mood="${esc(m.key)}"
       style="--t1:${esc(look.t1)};--t2:${esc(look.t2)};--ic:${esc(look.ic)}">
-      ${this._room?.mood_lights?.[m.key] && !this._cfg.compact ? `<span class="few" title="${esc(tr(this._hass).some(this._room.mood_lights[m.key].length, this._room.lights.length))}">${this._room.mood_lights[m.key].length}/${this._room.lights.length}</span>` : ""}
+      ${this._room?.mood_lights?.[m.key] && !this._cfg.compact ? (() => { const L = this._lamps(this._room), sel = new Set(this._room.mood_lights[m.key]), n = L.filter((x) => x.members.every((b) => sel.has(b))).length;
+        return `<span class="few" title="${esc(tr(this._hass).some(n, L.length))}">${n}/${L.length}</span>`; })() : ""}
       <span class="mi"><ha-icon icon="${esc(look.icon)}"></ha-icon></span><span class="ml ${Math.max(...String(m.name).split(/\s+/).map((w) => w.length)) > 8 ? "long" : ""}">${esc(m.name)}</span>${del}</div>`;
   }
 
@@ -641,7 +632,12 @@ class GlowPilotCard extends GlowBase {
       this._render(true);
       return;
     }
-    if (this._long && Date.now() - this._long < 700) return;  // the click after a hold
+    const more = el("[data-more]");
+    if (more) {
+      this._ui = { ...this._ui, lamp: this._ui.lamp === more.dataset.more ? null : more.dataset.more, pick: null, pickMode: false };
+      this._render(true);
+      return;
+    }
     const lamp = el("[data-lamp]");
     if (lamp) {
       this._hass.callService("light", "toggle", { entity_id: lamp.dataset.lamp });
@@ -651,7 +647,8 @@ class GlowPilotCard extends GlowBase {
     if (pl && this._ui.pick) {
       const all = room.lights.map((l) => l.entity_id);
       const cur = new Set(room.mood_lights?.[this._ui.pick] || all);
-      if (cur.has(pl.dataset.pickl)) cur.delete(pl.dataset.pickl); else cur.add(pl.dataset.pickl);
+      const members = (this._lamps(room).find((l) => l.entity_id === pl.dataset.pickl) || { members: [pl.dataset.pickl] }).members;
+      if (members.every((b) => cur.has(b))) members.forEach((b) => cur.delete(b)); else members.forEach((b) => cur.add(b));
       if (!cur.size) return;  // a mood with no lamps would do nothing
       this._call({ type: "glow_pilot/mood_lamps", area_id: room.area_id, mood: this._ui.pick, lights: all.filter((x) => cur.has(x)) });
       return;
@@ -661,6 +658,11 @@ class GlowPilotCard extends GlowBase {
     const eff = el("[data-eff]");
     if (eff) { this._lampCall({ effect: eff.dataset.eff }); return; }
     const mood = el("[data-mood]");
+    if (mood && this._ui.pickMode) {
+      this._ui = { ...this._ui, pickMode: false, pick: mood.dataset.mood, lamp: null };
+      this._render(true);
+      return;
+    }
     if (mood) {
       this._ui.confirm = null;
       this._call({ type: "glow_pilot/set_mood", area_id: room.area_id, mood: mood.dataset.mood });
@@ -668,8 +670,13 @@ class GlowPilotCard extends GlowBase {
     }
     const act = el("[data-act]")?.dataset.act;
     if (!act) return;
+    if (act === "pickmode") {
+      this._ui = { ...this._ui, pickMode: true, pick: null, lamp: null };
+      this._render(true);
+      return;
+    }
     if (act === "lamp-close" || act === "pick-done") {
-      this._ui = { ...this._ui, lamp: null, pick: null };
+      this._ui = { ...this._ui, lamp: null, pick: null, pickMode: false };
       this._render(true);
       return;
     }

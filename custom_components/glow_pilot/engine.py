@@ -1660,6 +1660,25 @@ class Engine:
                 "effects": [x for x in (a.get("effect_list") or []) if str(x).strip().lower() not in NO_EFFECT][:40],
                 "away": not st or st.state in _BAD,
             })
+        # The lamps as the owner thinks of them: a light group (the ceiling's four bulbs) as one, bulbs in no group
+        # on their own - picking a group for a mood picks its bulbs
+        gid = {g: [m for m in mem if m in area.lights] for g, mem in (self.disc.groups if self.disc else {}).items()}
+        gid = {g: m for g, m in gid.items() if m and (self.disc.area_of.get(g) == area.area_id or len(m) == len(self.disc.groups[g]))}
+        shown = set()
+        lamps = []
+        for g in sorted(gid, key=lambda x: -len(gid[x])):
+            if set(gid[g]) & shown:
+                continue  # a bulb in two groups: the bigger group stands for it
+            st = self.hass.states.get(g)
+            a = dict(st.attributes) if st else {}
+            shown |= set(gid[g])
+            lamps.append({"entity_id": g, "name": a.get("friendly_name", g), "members": gid[g],
+                          "caps": sorted(circadian.capabilities(a)) if st else ["onoff"],
+                          "min_kelvin": a.get("min_color_temp_kelvin"), "max_kelvin": a.get("max_color_temp_kelvin"),
+                          "effects": [x for x in (a.get("effect_list") or []) if str(x).strip().lower() not in NO_EFFECT][:40],
+                          "away": not st or st.state in _BAD})
+        lamps += [{**x, "members": [x["entity_id"]]} for x in lights if x["entity_id"] not in shown]
+        lamps.sort(key=lambda x: str(x["name"]).casefold())
         kel = [x for x in lights if "color_temp" in x["caps"]]
         built = [{"key": k, "name": moods.name_of(k, language), "icon": moods.BUILTIN[k].icon,
                   "accent": moods.BUILTIN[k].accent, "own": False} for k in self.builtin_moods(area.area_id)]
@@ -1669,6 +1688,7 @@ class Engine:
             "area_id": area.area_id, "name": area.name, "room_type": area.room,
             "mode": "control" if self.is_control(area.area_id) else "shadow",
             "lights": lights,
+            "lamps": lamps,
             "has_brightness": any("brightness" in x["caps"] for x in lights),
             "has_kelvin": bool(kel),
             "min_kelvin": min((x["min_kelvin"] or 2000 for x in kel), default=2000),
