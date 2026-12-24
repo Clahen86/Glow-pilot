@@ -34,6 +34,11 @@ const TEXT = {
     nightColour: "Night light colour (lights that can show colours)", nightColours: { amber: "Amber (recommended)", red: "Red", warm: "Warm white" },
     houseNight: "Night for the whole house", houseNightHint: "Bedrooms get no automatic light at night, and other rooms a warm night light. A room's own night wins.",
     reset: "Reset", useHouse: "Use the house's", from: "From", to: "To",
+    week: "Weekdays", weekend: "Weekend", weekendHint: "Friday and Saturday evening, Saturday and Sunday morning. Empty: as in the week.",
+    evening: "Evening light", eveningHint: (e, c) => `From ${e.start}: ${c} ${e.pct} %${e.off ? `, dark at ${e.off}` : ""}`,
+    eveningOffHint: "From a time of day motion gives a dim colour, and the room can go dark at a set time.",
+    eveningDark: "Dark at", colour: "Colour", brightness: "Brightness", eveColours: { amber: "amber", red: "red", warm: "warm white" },
+    lampTimes: "Off time per lamp", lampTimesHint: "Lamps that go off sooner or later than the room.", asRoom: "as the room",
     controlRow: "Glow Pilot runs the lights", controlHint: "Off: shadow mode – it only watches and logs what it would do.",
     buttonsRow: "Buttons and remotes", buttonsHint: "Work through Glow Pilot, also in shadow mode.",
     signalsRow: "Signal lamp", signalsHint: "Shows the electricity price and finished machines, also in shadow mode.",
@@ -57,7 +62,7 @@ const TEXT = {
     rename: "Rename", del: "Delete", save: "Save", cancel: "Cancel", delQ: (n) => `Delete “${n}”?`, newName: "New name",
     house: "The whole house", away: "Away lights", awayHint: (r) => `Nobody home after sunset: a light in ${r || "the living room or kitchen"} comes on now and then until 23:30.`,
     awayNone: "Only rooms Glow Pilot runs take part.", awayNow: (l) => `On now: ${l}`,
-    smoke: "Smoke alarm light", smokeHint: (n) => `Every light 100 % cold white when a smoke alarm goes off – in every mode. ${n === 1 ? "1 smoke sensor" : `${n} smoke sensors`}.`,
+    smoke: "Smoke alarm light", smokeHint: (n) => `Every light 100 % cold white when a smoke alarm goes off – in every mode – and back as it was when it stops. ${n === 1 ? "1 smoke sensor" : `${n} smoke sensors`}.`,
     wakeup: "Wake-up light", wakeupHint: "20-minute sunrise, fully up at", bedtime: "Good-night fade",
     bedtimeHint: (b) => `Dims to ${b.pct} % over ${b.fade_min} min, off at ${b.off}`, learnedFrom: (a) => `Learned from “${a}”`,
     backToLearned: (t) => `Back to ${t}`, tv: "TV evening", tvHint: "TV on in the evening: Film, back 2 min after it goes off.",
@@ -112,7 +117,12 @@ const TEXT = {
     roomsOn: (a, b) => `${a} af ${b} rum tændt`, inControl: (a, b) => `Styrer ${a} af ${b} rum`,
     nightColour: "Natlysets farve (lamper der kan vise farver)", nightColours: { amber: "Rav (anbefalet)", red: "Rød", warm: "Varm hvid" },
     houseNight: "Nat for hele huset", houseNightHint: "Soveværelser får intet automatisk lys om natten, de andre rum et varmt natlys. Et rums egen nat går forud.",
-    reset: "Nulstil", useHouse: "Brug husets", from: "Fra", to: "Til",
+    reset: "Nulstil",
+    week: "Hverdage", weekend: "Weekend", weekendHint: "Fredag og lørdag aften, lørdag og søndag morgen. Tom: som i ugen.",
+    evening: "Aftenlys", eveningHint: (e, c) => `Fra ${e.start}: ${c} ${e.pct} %${e.off ? `, slukker ${e.off}` : ""}`,
+    eveningOffHint: "Fra et klokkeslæt giver bevægelse en dæmpet farve, og rummet kan slukke på et fast tidspunkt.",
+    eveningDark: "Slukker alt kl.", colour: "Farve", brightness: "Lysstyrke", eveColours: { amber: "rav", red: "rød", warm: "varm hvid" },
+    lampTimes: "Sluk-tid pr. lampe", lampTimesHint: "Lamper der slukker før eller senere end rummet.", asRoom: "som rummet", useHouse: "Brug husets", from: "Fra", to: "Til",
     controlRow: "Glow Pilot styrer lyset", controlHint: "Fra: skyggetilstand – den kigger kun med og logger, hvad den ville gøre.",
     buttonsRow: "Knapper og fjernbetjeninger", buttonsHint: "Virker gennem Glow Pilot, også i skyggetilstand.",
     signalsRow: "Signallampe", signalsHint: "Viser elprisen og færdige maskiner, også i skyggetilstand.",
@@ -136,7 +146,7 @@ const TEXT = {
     rename: "Omdøb", del: "Slet", save: "Gem", cancel: "Annuller", delQ: (n) => `Slet „${n}“?`, newName: "Nyt navn",
     house: "Hele huset", away: "Lys når ingen er hjemme", awayHint: (r) => `Ingen hjemme efter solnedgang: et lys i ${r || "stuen eller køkkenet"} tænder nu og da indtil 23:30.`,
     awayNone: "Kun rum, Glow Pilot styrer, er med.", awayNow: (l) => `Tændt nu: ${l}`,
-    smoke: "Røgalarm-lys", smokeHint: (n) => `Alt lys 100 % koldt hvidt, når en røgalarm går – i alle tilstande. ${n === 1 ? "1 røgalarm" : `${n} røgalarmer`}.`,
+    smoke: "Røgalarm-lys", smokeHint: (n) => `Alt lys 100 % koldt hvidt, når en røgalarm går – i alle tilstande – og tilbage som før, når den stopper. ${n === 1 ? "1 røgalarm" : `${n} røgalarmer`}.`,
     wakeup: "Vækkelys", wakeupHint: "20 minutters solopgang, helt oppe kl.", bedtime: "Godnat-dæmpning",
     bedtimeHint: (b) => `Dæmper til ${b.pct} % over ${b.fade_min} min, slukker ${b.off}`, learnedFrom: (a) => `Lært af „${a}“`,
     backToLearned: (t) => `Tilbage til ${t}`, tv: "TV-aften", tvHint: "TV tænder om aftenen: Film, tilbage 2 min efter det slukker.",
@@ -421,6 +431,7 @@ const STYLE = `
   .lbl { font-size: 13px; color: var(--gp-muted); }
   .tp { display: inline-flex; align-items: center; gap: 8px; }
   .tp .lbl { min-width: 22px; }
+  .lbl.wk { min-width: 70px; font-weight: 600; }
   .set.col .ctrl select { flex: 1; width: 100%; }
   .btn { height: 40px; padding: 0 16px; border-radius: 13px; border: 1px solid rgba(255, 235, 220, .14); cursor: pointer;
     font-weight: 600; font-size: 14px; background: rgba(255, 255, 255, .08); color: var(--gp-text); white-space: nowrap;
@@ -869,6 +880,10 @@ class GlowPilotPanel extends HTMLElement {
       <div class="ctrl"><span class="tp"><span class="lbl">${esc(t.from)}</span><input type="time" data-house-night="start" value="${esc(hn.start)}" aria-label="${esc(t.houseNight)} ${esc(t.from)}"></span>
         <span class="tp"><span class="lbl">${esc(t.to)}</span><input type="time" data-house-night="end" value="${esc(hn.end)}" aria-label="${esc(t.houseNight)} ${esc(t.to)}"></span>
         ${hn.set ? `<button class="btn sm" data-act="house-night-reset">${esc(t.reset)}</button>` : ""}</div>
+      <div class="ctrl"><span class="lbl wk">${esc(t.weekend)}</span>
+        <span class="tp"><span class="lbl">${esc(t.from)}</span><input type="time" data-house-night-we="start" value="${esc(hn.weekend?.start || "")}" aria-label="${esc(t.weekend)} ${esc(t.from)}"></span>
+        <span class="tp"><span class="lbl">${esc(t.to)}</span><input type="time" data-house-night-we="end" value="${esc(hn.weekend?.end || "")}" aria-label="${esc(t.weekend)} ${esc(t.to)}"></span></div>
+      <div class="hint">${esc(t.weekendHint)}</div>
       <div class="hint" style="margin-top:12px">${esc(t.nightColour)}</div>
       <div class="ctrl" role="radiogroup" aria-label="${esc(t.nightColour)}">${[["amber", "#ffb020"], ["red", "#ff3b30"], ["warm", "#ffd9a0"]].map(([k, c]) =>
         `<button class="btn sm ${d.house.night_colour === k ? "on" : ""}" role="radio" aria-checked="${d.house.night_colour === k}" data-act="night-colour" data-colour="${k}" style="${d.house.night_colour === k ? `border-color:${c};box-shadow:0 0 12px -2px ${c}` : ""}"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c};margin-right:6px;vertical-align:-1px;box-shadow:0 0 8px ${c}"></span>${esc(t.nightColours[k])}</button>`).join("")}</div>
@@ -951,7 +966,11 @@ class GlowPilotPanel extends HTMLElement {
           <div class="sh">${esc(t.nightHint(t.nightSrc[r.night.source] || r.night.source))}</div></span>
           <div class="ctrl"><span class="tp"><span class="lbl">${esc(t.from)}</span><input type="time" data-night="start" data-area="${esc(r.area_id)}" value="${esc(r.night.start)}" aria-label="${esc(t.night)} ${esc(t.from)}"></span>
             <span class="tp"><span class="lbl">${esc(t.to)}</span><input type="time" data-night="end" data-area="${esc(r.area_id)}" value="${esc(r.night.end)}" aria-label="${esc(t.night)} ${esc(t.to)}"></span>
-            ${r.night.set ? `<button class="btn sm" data-act="night-reset" data-area="${esc(r.area_id)}">${esc(t.useHouse)}</button>` : ""}</div></div>
+            ${r.night.set ? `<button class="btn sm" data-act="night-reset" data-area="${esc(r.area_id)}">${esc(t.useHouse)}</button>` : ""}</div>
+          <div class="ctrl"><span class="lbl wk">${esc(t.weekend)}</span>
+            <span class="tp"><span class="lbl">${esc(t.from)}</span><input type="time" data-night-we="start" data-area="${esc(r.area_id)}" value="${esc(r.night.weekend?.start || "")}" aria-label="${esc(t.weekend)} ${esc(t.from)}"></span>
+            <span class="tp"><span class="lbl">${esc(t.to)}</span><input type="time" data-night-we="end" data-area="${esc(r.area_id)}" value="${esc(r.night.weekend?.end || "")}" aria-label="${esc(t.weekend)} ${esc(t.to)}"></span></div>
+          <div class="sh">${esc(t.weekendHint)}</div></div>
         <div class="set col"><span class="si"><ha-icon icon="mdi:palette-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.lamp)}</div></span>
           <div class="ctrl">${lampSel}</div></div>
       </div>
@@ -986,6 +1005,11 @@ class GlowPilotPanel extends HTMLElement {
     if (key === "day_pct" && v == null) return t.followsSun;
     if (key === "warn") return v ? t.onV : t.offV;
     if (key === "humidity_hold_above") return v === false || v == null ? t.offV : `${num(v)} %`;
+    if (key === "light_timeouts") {
+      const ks = Object.keys(v || {});
+      if (!ks.length) return t.asRoom;
+      return ks.map((e) => `${r.lights.find((x) => x.entity_id === e)?.name || e} ${t.minutes(num(v[e]))}`).join(", ");
+    }
     if (key === "auto_on_lights") {
       if (!v.length) return t.noneV;
       if (v.length === r.lights.length && r.lights.length > 1) return t.allLights;
@@ -1040,8 +1064,18 @@ class GlowPilotPanel extends HTMLElement {
         <span class="box"><ha-icon icon="mdi:check-bold"></ha-icon></span><span class="cn">${esc(x.name)}</span></label>`).join("")}</div>`;
     const anyOwn = Object.values(V).some((x) => x.source === "own");
     const lamp = r.learned.lamp_lux != null ? t.lampLuxInfo(Math.round(r.learned.lamp_lux)) : "";
+    const lt = V.light_timeouts?.value || {};
+    const lampTimes = r.lights.length > 1 && V.light_timeouts ? `<div class="vf"><div class="vn">${esc(t.lampTimes)}</div><div class="vsub">${esc(t.lampTimesHint)}</div>
+        ${r.lights.map((x) => {
+          const m = lt[x.entity_id];
+          const own = m != null;
+          return `<div class="vf line" style="padding:6px 0;border:0"><div class="vt"><div class="vsub">${esc(x.name)}</div></div>
+            <span class="stepper"><button data-lt="${esc(x.entity_id)}" data-d="-1" data-area="${a}" aria-label="${esc(t.less)}"><ha-icon icon="mdi:minus"></ha-icon></button>
+            <span class="sv">${esc(own ? t.minutes(m) : t.asRoom)}</span>
+            <button data-lt="${esc(x.entity_id)}" data-d="1" data-area="${a}" aria-label="${esc(t.more)}" ${own && m >= 120 ? "disabled" : ""}><ha-icon icon="mdi:plus"></ha-icon></button></span></div>`;
+        }).join("")}${this._vsub(r, "light_timeouts")}</div>` : "";
     return `<div class="card2"><div class="sec">${esc(t.settings)}</div><div class="hint">${esc(t.settingsHint)}</div>
-      ${stepRow("timeout_min", 1, 120)}
+      ${stepRow("timeout_min", 1, 120)}${lampTimes}
       ${hasLux ? stepRow("lux_below", 5, 1000) : ""}
       ${hasLux ? this._lightTest(r) : ""}
       ${slider("max_pct")}${slider("day_pct")}${slider("min_pct")}${slider("night_pct")}
@@ -1219,12 +1253,28 @@ class GlowPilotPanel extends HTMLElement {
         <span class="sl"><div class="sn">${esc(t.bedtime)}</div><div class="sh">${esc(t.bedtimeHint(b))} · ${esc(t.learnedFrom(b.from))}</div></span>
         ${sw(b.enabled, `data-bed="${esc(r.area_id)}"`)}
         <div class="ctrl"><input type="time" data-bed-time="${esc(r.area_id)}" value="${esc(b.start)}" ${b.enabled ? "" : "disabled"} aria-label="${esc(t.bedtime)}">
+          <span class="tp"><span class="lbl">${esc(t.weekend)}</span><input type="time" data-bed-we="${esc(r.area_id)}" value="${esc(b.weekend || "")}" ${b.enabled ? "" : "disabled"} aria-label="${esc(t.bedtime)} ${esc(t.weekend)}"></span>
           ${b.moved ? `<button class="btn sm" data-act="bed-reset" data-area="${esc(r.area_id)}">${esc(t.backToLearned(b.learned_start))}</button>` : ""}</div></div>` : "";
+      const e = r.evening || { enabled: false, start: "19:00", weekend: null, off: null, weekend_off: null, colour: "amber", pct: 10 };
+      const ea = esc(r.area_id);
+      const dis = e.enabled ? "" : "disabled";
+      const eveTime = (f, v, lbl) => `<span class="tp"><span class="lbl">${esc(lbl)}</span><input type="time" data-eve-f="${f}" data-area="${ea}" value="${esc(v || "")}" ${dis} aria-label="${esc(t.evening)} ${esc(lbl)}"></span>`;
+      const eve = `<div class="set col"><span class="si"><ha-icon icon="mdi:weather-sunset-down"></ha-icon></span>
+        <span class="sl"><div class="sn">${esc(t.evening)}</div><div class="sh">${esc(e.enabled ? t.eveningHint(e, t.eveColours[e.colour] || e.colour) : t.eveningOffHint)}${e.from ? ` · ${esc(t.learnedFrom(e.from))}` : ""}</div></span>
+        ${sw(e.enabled, `data-eve="${ea}"`)}
+        <div class="ctrl"><span class="lbl wk">${esc(t.from)}</span>${eveTime("start", e.start, t.week)}${eveTime("weekend_start", e.weekend, t.weekend)}</div>
+        <div class="ctrl" role="radiogroup" aria-label="${esc(t.colour)}">${[["amber", "#ffb020"], ["red", "#ff3b30"], ["warm", "#ffd9a0"]].map(([k, c]) =>
+          `<button class="btn sm ${e.colour === k ? "on" : ""}" role="radio" aria-checked="${e.colour === k}" data-act="eve-colour" data-area="${ea}" data-colour="${k}" ${dis}><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c};margin-right:6px;vertical-align:-1px;box-shadow:0 0 8px ${c}"></span>${esc(t.eveColours[k])}</button>`).join("")}
+          <span class="stepper"><button data-act="eve-pct" data-d="-1" data-area="${ea}" aria-label="${esc(t.less)}" ${e.enabled && e.pct > 1 ? "" : "disabled"}><ha-icon icon="mdi:minus"></ha-icon></button>
+            <span class="sv">${esc(e.pct)} %</span>
+            <button data-act="eve-pct" data-d="1" data-area="${ea}" aria-label="${esc(t.more)}" ${e.enabled && e.pct < 100 ? "" : "disabled"}><ha-icon icon="mdi:plus"></ha-icon></button></span></div>
+        <div class="ctrl"><span class="lbl wk">${esc(t.eveningDark)}</span>${eveTime("off", e.off, t.week)}${eveTime("weekend_off", e.weekend_off, t.weekend)}
+          ${r.evening_set ? `<button class="btn sm" data-act="eve-reset" data-area="${ea}">${esc(t.reset)}</button>` : ""}</div></div>`;
       const tv = r.tv.length ? `<div class="set"><span class="si"><ha-icon icon="mdi:television"></ha-icon></span><span class="sl"><div class="sn">${esc(t.tv)}</div>
         <div class="sh">${esc(t.tvHint)}</div></span></div>` : "";
       const icon = ROOM_ICON[r.room_type] || ROOM_ICON.other;
       return `<div class="glass"><div class="h"><ha-icon icon="${icon}"></ha-icon>${esc(r.name)}<span class="r">${this._modePill(this._live(r).mode)}</span></div>
-        ${bed}${tv}${wake}</div>`;
+        ${bed}${eve}${tv}${wake}</div>`;
     });
     const half = Math.ceil(rooms.length / 2);
     return `${house}<div class="cols"><div class="list">${rooms.slice(0, half).join("")}</div><div class="list">${rooms.slice(half).join("")}</div></div>`;
@@ -1504,6 +1554,33 @@ class GlowPilotPanel extends HTMLElement {
       this._queueValue(vres.dataset.area, vres.dataset.vreset, null);
       return;
     }
+    const ltb = el("[data-lt]");
+    if (ltb) {
+      if (ltb.disabled) return;
+      const r = this._room(ltb.dataset.area);
+      const cur = { ...(r.values.light_timeouts?.value || {}) };
+      const steps = [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120];
+      const room = r.values.timeout_min.value;
+      const m = cur[ltb.dataset.lt];
+      const d = Number(ltb.dataset.d);
+      let next;
+      if (m == null) next = d > 0 ? steps.find((x) => x > room) ?? 120 : [...steps].reverse().find((x) => x < room) ?? 0;
+      else {
+        const i = steps.findIndex((x) => x >= m);
+        next = steps[Math.max(0, Math.min(steps.length - 1, (i < 0 ? steps.length - 1 : i) + d))];
+        if (next === m) next = d > 0 ? Math.min(120, m + 1) : Math.max(0, m - 1);
+      }
+      if (next === room) delete cur[ltb.dataset.lt];  // the same as the room: follows it again
+      else cur[ltb.dataset.lt] = next;
+      this._queueValue(r.area_id, "light_timeouts", cur);
+      return;
+    }
+    const eve = el("[data-eve]");
+    if (eve) {
+      const r = this._room(eve.dataset.eve);
+      this._service("glow_pilot", "set_evening", { area_id: r.area_id, enabled: !(r.evening && r.evening.enabled) });
+      return;
+    }
     const wake = el("[data-wake]");
     if (wake) {
       const r = this._room(wake.dataset.wake);
@@ -1601,6 +1678,16 @@ class GlowPilotPanel extends HTMLElement {
     } else if (a === "house-night-reset") this._service("glow_pilot", "set_night", {});
     else if (a === "night-colour") this._service("glow_pilot", "set_night_colour", { colour: act.dataset.colour });
     else if (a === "night-reset") this._service("glow_pilot", "set_night", { area_id: act.dataset.area });
+    else if (a === "eve-colour") this._service("glow_pilot", "set_evening", { area_id: act.dataset.area, colour: act.dataset.colour });
+    else if (a === "eve-reset") this._service("glow_pilot", "set_evening", { area_id: act.dataset.area, reset: true });
+    else if (a === "eve-pct") {
+      const r = this._room(act.dataset.area);
+      const steps = [1, 2, 3, 5, 10, 15, 20, 30, 40, 50, 70, 100];
+      const cur = r.evening?.pct ?? 10;
+      const d = Number(act.dataset.d);
+      const next = d > 0 ? steps.find((x) => x > cur) ?? 100 : [...steps].reverse().find((x) => x < cur) ?? 1;
+      this._service("glow_pilot", "set_evening", { area_id: r.area_id, pct: next });
+    }
     else if (a === "mood-shown") this._service("glow_pilot", "set_mood_shown", { area_id: act.dataset.area, mood: act.dataset.mood, shown: act.dataset.shown === "1" });
     else if (a === "light-test") {
       this._hass.callService("glow_pilot", "light_test", { area_id: act.dataset.area })
@@ -1659,14 +1746,23 @@ class GlowPilotPanel extends HTMLElement {
       this._blurThen(x, () => this._service("glow_pilot", "set_button", { key: ds.bkey, kind: ds.bkind, value: x.value }));
       return;
     }
-    if (ds.houseNight) {
+    if (ds.houseNight || ds.houseNightWe) {
       const [s, e] = [...this.shadowRoot.querySelectorAll("[data-house-night]")].map((i) => i.value);
-      if (s && e && s !== e) this._blurThen(x, () => this._service("glow_pilot", "set_night", { start: s, end: e }));
-    } else if (ds.night) {
-      const ins = [...this.shadowRoot.querySelectorAll(`[data-night][data-area="${CSS.escape(ds.area)}"]`)];
+      const [ws, we] = [...this.shadowRoot.querySelectorAll("[data-house-night-we]")].map((i) => i.value);
+      if (s && e && s !== e) this._blurThen(x, () => this._service("glow_pilot", "set_night", { start: s, end: e, weekend_start: ws || "", weekend_end: we || "" }));
+    } else if (ds.night || ds.nightWe) {
+      const sel = (k) => [...this.shadowRoot.querySelectorAll(`[data-${k}][data-area="${CSS.escape(ds.area)}"]`)];
+      const ins = sel("night"), wes = sel("night-we");
       const s = ins.find((i) => i.dataset.night === "start")?.value;
       const e = ins.find((i) => i.dataset.night === "end")?.value;
-      if (s && e && s !== e) this._blurThen(x, () => this._service("glow_pilot", "set_night", { area_id: ds.area, start: s, end: e }));
+      const ws = wes.find((i) => i.dataset.nightWe === "start")?.value || "";
+      const we = wes.find((i) => i.dataset.nightWe === "end")?.value || "";
+      if (s && e && s !== e) this._blurThen(x, () => this._service("glow_pilot", "set_night", { area_id: ds.area, start: s, end: e, weekend_start: ws, weekend_end: we }));
+    } else if (ds.eveF) {
+      if (ds.eveF === "start" && !x.value) return;
+      this._blurThen(x, () => this._service("glow_pilot", "set_evening", { area_id: ds.area, [ds.eveF]: x.value || "" }));
+    } else if (ds.bedWe) {
+      this._blurThen(x, () => this._service("glow_pilot", "set_bedtime", { area_id: ds.bedWe, weekend_start: x.value || "" }));
     } else if (ds.roomType) {
       this._blurThen(x, () => this._service("glow_pilot", "set_room_type", { area_id: ds.roomType, type: x.value }));
     } else if (ds.lamp !== undefined && x.tagName === "SELECT") {

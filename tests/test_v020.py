@@ -268,12 +268,12 @@ async def test_living_room_no_auto_on_but_switches_off(hass, gp, freezer):
     await setstate(hass, "binary_sensor.living_motion", "on")
     d = decision(hass, "living_room")
     assert d.state == "skip" and "doesn't switch it on" in d.attributes["reason"] and not calls["on"]
-    # Someone switches the sofa light on; after the hand hold and the timeout it goes off.
+    # Someone switches the sofa light on; once the room has been empty for its time it goes off (hand hold or not).
     await setstate(hass, "light.sofa", "on", {**DIM, "brightness": 120})
     await setstate(hass, "binary_sensor.living_motion", "off")
-    await later(hass, freezer, 21)
-    assert not calls["off"]  # still under the 30 min hand hold
-    await later(hass, freezer, 10)
+    await later(hass, freezer, 19)
+    assert not calls["off"]
+    await later(hass, freezer, 2)
     assert calls["off"][0].data["entity_id"] == ["light.sofa"]
 
 

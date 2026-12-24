@@ -33,13 +33,37 @@ class Target:
     hs: tuple[float, float] | None = None  # a colour for lights that can show one (the night light)
 
 
-Night = tuple[float, float]  # (start, end) in hours, e.g. (23.0, 6.0) or (22.5, 6.5)
+# (start, end) in hours, e.g. (23.0, 6.0) or (22.5, 6.5); with a weekend (start, end, weekend start, weekend end):
+# the weekend start counts on Friday and Saturday evening, the weekend end on Saturday and Sunday morning.
+Night = tuple[float, ...]
 DEFAULT_NIGHT: Night = (float(NIGHT_START_HOUR), float(NIGHT_END_HOUR))
 
 
+def day_off(now: datetime) -> bool:
+    """Saturday or Sunday."""
+    return now.weekday() >= 5
+
+
+def day_off_tomorrow(now: datetime) -> bool:
+    """Friday or Saturday: the evening before a day off."""
+    return now.weekday() in (4, 5)
+
+
+def night_start(night: Night | None, now: datetime) -> float:
+    """When tonight's night starts (the weekend start on Friday and Saturday)."""
+    n = night or DEFAULT_NIGHT
+    return n[2] if len(n) >= 4 and day_off_tomorrow(now) else n[0]
+
+
+def night_end(night: Night | None, now: datetime) -> float:
+    """When this morning's night ends (the weekend end on Saturday and Sunday)."""
+    n = night or DEFAULT_NIGHT
+    return n[3] if len(n) >= 4 and day_off(now) else n[1]
+
+
 def is_night(now: datetime, night: Night | None = None) -> bool:
-    """Inside the night window (default 23–06). The window may cross midnight."""
-    start, end = night or DEFAULT_NIGHT
+    """Inside the night window (default 23–06). The window may cross midnight; the weekend may have its own."""
+    start, end = night_start(night, now), night_end(night, now)
     h = now.hour + now.minute / 60
     if start > end:
         return h >= start or h < end
@@ -89,7 +113,7 @@ def low_pct(room: str) -> int:
 
 def late_factor(now: datetime, night: Night | None = None) -> float:
     """1 until two hours before the night starts, then down to 0.7 when it starts."""
-    start = (night or DEFAULT_NIGHT)[0]
+    start = night_start(night, now)
     left = (start - (now.hour + now.minute / 60)) % 24
     if left >= LATE_HOURS:
         return 1.0

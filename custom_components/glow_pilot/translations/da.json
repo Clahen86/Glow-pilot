@@ -150,6 +150,14 @@
         "end": {
           "name": "Slut",
           "description": "Hvornår natten slutter."
+        },
+        "weekend_start": {
+          "name": "Weekend start",
+          "description": "Hvornår natten starter fredag og lørdag aften (tom: som i ugen)."
+        },
+        "weekend_end": {
+          "name": "Weekend slut",
+          "description": "Hvornår natten slutter lørdag og søndag morgen (tom: som i ugen)."
         }
       }
     },
@@ -186,6 +194,10 @@
         "start": {
           "name": "Start",
           "description": "Hvornår dæmpningen starter."
+        },
+        "weekend_start": {
+          "name": "Weekend start",
+          "description": "Hvornår dæmpningen starter fredag og lørdag aften (tom: som i ugen)."
         }
       }
     },
@@ -250,6 +262,10 @@
         "auto_on_lights": {
           "name": "Bevægelse tænder",
           "description": "De lys, bevægelse tænder. Tom: bevægelse holder kun lyset tændt."
+        },
+        "light_timeouts": {
+          "name": "Sluk-tid pr. lampe",
+          "description": "Lamper der slukker før eller senere end rummet: {lampe: minutter}. Tom: alle følger rummet."
         }
       }
     },
@@ -336,6 +352,48 @@
         "shown": {
           "name": "Vist",
           "description": "Til for at vise den, fra for at skjule den."
+        }
+      }
+    },
+    "set_evening": {
+      "name": "Sæt aftenlys",
+      "description": "Fra et klokkeslæt giver bevægelse en dæmpet farve i rummet (rød 1 % til børnene), og rummet kan slukke på et fast tidspunkt. Weekenden (fredag og lørdag aften) kan have sine egne tider.",
+      "fields": {
+        "area_id": {
+          "name": "Område",
+          "description": "Rummet."
+        },
+        "enabled": {
+          "name": "Til",
+          "description": "Fra stopper aftenlyset i rummet."
+        },
+        "start": {
+          "name": "Fra",
+          "description": "Hvornår aftenlyset starter."
+        },
+        "weekend_start": {
+          "name": "Weekend fra",
+          "description": "Starten fredag og lørdag (tom: som i ugen)."
+        },
+        "colour": {
+          "name": "Farve",
+          "description": "amber, red eller warm."
+        },
+        "pct": {
+          "name": "Lysstyrke",
+          "description": "Hvor kraftigt aftenlyset er."
+        },
+        "off": {
+          "name": "Slukker kl.",
+          "description": "Hvornår alt lys i rummet slukker (tom: aldrig)."
+        },
+        "weekend_off": {
+          "name": "Weekend slukker kl.",
+          "description": "Weekendens tid (tom: som i ugen)."
+        },
+        "reset": {
+          "name": "Nulstil",
+          "description": "Tilbage til det lærte."
         }
       }
     }

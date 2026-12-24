@@ -94,6 +94,9 @@ class Learned:
     auto_on_all: bool = False  # … or every light in the area (an area target)
     night_start: float | None = None  # the night window the owner's automations use for this area (hours)
     night_end: float | None = None
+    night_we_start: float | None = None  # … and on the weekend, when they tell it apart
+    night_we_end: float | None = None
+    light_timeout: dict[str, float] = field(default_factory=dict)  # light -> minutes without motion before off
 
     def merge(self, other: Learned) -> None:
         self.motion |= other.motion
@@ -117,6 +120,14 @@ class Learned:
         if other.night_end is not None:
             self.night_end = other.night_end if self.night_end is None else max(
                 self.night_end, other.night_end, key=_from_noon)
+        if other.night_we_start is not None:
+            self.night_we_start = other.night_we_start if self.night_we_start is None else min(
+                self.night_we_start, other.night_we_start, key=_from_noon)
+        if other.night_we_end is not None:
+            self.night_we_end = other.night_we_end if self.night_we_end is None else max(
+                self.night_we_end, other.night_we_end, key=_from_noon)
+        for light, minutes in other.light_timeout.items():
+            self.light_timeout[light] = max(minutes, self.light_timeout.get(light, minutes))
 
     def as_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -133,6 +144,8 @@ class Learned:
             out["humidity_hold"] = dict(sorted(self.humidity.items()))
         if self.night_start is not None and self.night_end is not None:
             out["night"] = f"{_hhmm(self.night_start)}–{_hhmm(self.night_end)}"
+        if self.night_we_start is not None and self.night_we_end is not None:
+            out["night_weekend"] = f"{_hhmm(self.night_we_start)}–{_hhmm(self.night_we_end)}"
         if self.auto_on:
             out["auto_on"] = True
             if self.auto_on_lights and not self.auto_on_all:
@@ -227,14 +240,60 @@ def _night_condition(conds: Any) -> bool:
     return _night_window(conds) is not None
 
 
-def night_windows(auto: dict) -> list[tuple[float, float]]:
-    """Every night window an automation's conditions (top level, choose, if) define."""
+_WEEKDAY_RE = re.compile(r"weekday\(\)\s*(<=|>=|<|>|==)\s*(\d)")
+# now().hour >= 22, or now() >= today_at("22:00") …
+_HOUR_FROM_RE = re.compile(r"(?:\.hour\s*>=?\s*(\d{1,2}))|(?:>=?\s*today_at\(\s*[\"'](\d{1,2}):(\d{2}))")
+_HOUR_TO_RE = re.compile(r"(?:\.hour\s*<\s*(\d{1,2}))|(?:<\s*today_at\(\s*[\"'](\d{1,2}):(\d{2}))")
+
+
+def _tpl_hour(m: re.Match) -> float:
+    if m.group(1) is not None:
+        return float(m.group(1))
+    return int(m.group(2)) + int(m.group(3)) / 60
+
+
+def _template_windows(conds: Any) -> list[tuple[float, float, str | None]]:
+    """Night windows in template conditions, e.g. {{ now().weekday() < 5 and (now().hour >= 22 or now().hour < 6) }}:
+    (start, end, "week" | "weekend" | None)."""
     found = []
+    for node in _not_negated(conds):
+        if node.get("condition") != "template" or not isinstance(tpl := node.get("value_template"), str):
+            continue
+        cuts = [m.start() for m in _WEEKDAY_RE.finditer(tpl)] or [0]
+        for i, at in enumerate(cuts):
+            part = tpl[at:cuts[i + 1] if i + 1 < len(cuts) else len(tpl)]
+            kind = None
+            if m := _WEEKDAY_RE.search(part):
+                op, n = m.group(1), int(m.group(2))
+                if (op == "<" and n == 5) or (op == "<=" and n == 4):
+                    kind = "week"
+                elif (op == ">=" and n == 5) or (op == ">" and n == 4):
+                    kind = "weekend"
+            frm, to = _HOUR_FROM_RE.search(part), _HOUR_TO_RE.search(part)
+            if frm and to and _tpl_hour(frm) >= 18 and _tpl_hour(to) <= 12:
+                found.append((_tpl_hour(frm), _tpl_hour(to), kind))
+    return found
+
+
+def _all_windows(auto: dict) -> set[tuple[float, float, str | None]]:
+    found: set[tuple[float, float, str | None]] = set()
     for node in _walk(auto):
         for key in ("conditions", "condition", "if"):
-            if isinstance(node.get(key), (list, dict)) and (w := _night_window(node[key])):
-                found.append(w)
+            if isinstance(node.get(key), (list, dict)):
+                if w := _night_window(node[key]):
+                    found.add((w[0], w[1], None))
+                found |= set(_template_windows(node[key]))
     return found
+
+
+def night_windows(auto: dict) -> list[tuple[float, float]]:
+    """Every night window an automation's conditions (top level, choose, if) define, on weekdays."""
+    return sorted((s, e) for s, e, kind in _all_windows(auto) if kind != "weekend")
+
+
+def weekend_night_windows(auto: dict) -> list[tuple[float, float]]:
+    """The night windows an automation keeps for the weekend only (weekday() >= 5)."""
+    return sorted((s, e) for s, e, kind in _all_windows(auto) if kind == "weekend")
 
 
 def _warnings(auto: dict) -> list[dict]:
@@ -374,6 +433,11 @@ def analyse(
         if windows := night_windows(auto):
             learned.night_start = min((w[0] for w in windows), key=_from_noon)
             learned.night_end = max((w[1] for w in windows), key=_from_noon)
+        if windows := weekend_night_windows(auto):
+            learned.night_we_start = min((w[0] for w in windows), key=_from_noon)
+            learned.night_we_end = max((w[1] for w in windows), key=_from_noon)
+            if learned.night_start is None:  # only a weekend window: the week has none of its own
+                learned.night_start, learned.night_end = learned.night_we_start, learned.night_we_end
         if warnings:
             learned.warn_pct = min(_brightness(w["data"]) or 1 for w in warnings)
             trans = [w["data"].get("transition") for w in warnings]
@@ -414,6 +478,8 @@ def analyse(
                         learned.humidity[e] = max(float(node["below"]), learned.humidity.get(e, 0.0))
         if off_for:
             learned.timeout_min = round(max(off_for), 1)
+        if learned.timeout_min is not None:
+            learned.light_timeout = {light: learned.timeout_min for light in lights}
         if m := _MAX_RE.search(alias):
             learned.max_pct = int(m.group(1))
         elif pcts:

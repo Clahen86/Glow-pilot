@@ -262,7 +262,12 @@ def _room(engine: Engine, area: Area, language: str, ids: dict[str, str], migr: 
                        "error": engine.test_errors.get(a_id), "seen": _seen(engine, area),
                        "measured": engine.lamp_points.get(a_id)},
         "night": {"start": s["night_start"], "end": s["night_end"], "source": s["night_source"],
-                  "set": a_id in engine.nights},
+                  "set": a_id in engine.nights,
+                  "weekend": {"start": s["night_weekend"][0], "end": s["night_weekend"][1]}
+                  if s["night_weekend"] else None},
+        "evening": rt.evening_info(rt.evening[a_id]) if a_id in rt.evening else None,
+        "evening_learned": a_id in rt.evening_learned,
+        "evening_set": a_id in rt.evening_set,
         "learned": {
             "timeout_min": s["timeout_min"], "timeout_learned": learned.timeout_min is not None,
             "timeout_default": TIMEOUT_MIN[area.room],
@@ -283,6 +288,7 @@ def _room(engine: Engine, area: Area, language: str, ids: dict[str, str], migr: 
             "fade_min": round(bed["fade_s"] / 60), "pct": bed["pct"], "enabled": bed["enabled"],
             "learned_start": circadian.hhmm(learned_bed["start"]) if learned_bed else None,
             "moved": bool((rt.bedtime_set.get(a_id) or {}).get("start")), "from": bed["alias"],
+            "weekend": circadian.hhmm(bed["we_start"]) if bed.get("we_start") is not None else None,
             "from_entity": next((r["entity_id"] for r in migr if r["alias"] == bed["alias"]), None),
         },
         "tv": sorted(m for m, a in rt.tvs.items() if a == a_id),
@@ -311,7 +317,9 @@ def payload(hass: HomeAssistant, engine: Engine, ids: dict[str, str]) -> dict[st
         "loaded": True,
         "language": language,
         "house": {
-            "night": {"start": circadian.hhmm(house_night[0]), "end": circadian.hhmm(house_night[1]), "set": True}
+            "night": {"start": circadian.hhmm(house_night[0]), "end": circadian.hhmm(house_night[1]), "set": True,
+                      "weekend": {"start": circadian.hhmm(house_night[2]), "end": circadian.hhmm(house_night[3])}
+                      if len(house_night) >= 4 else None}
             if house_night else {"start": circadian.hhmm(circadian.DEFAULT_NIGHT[0]),
                                  "end": circadian.hhmm(circadian.DEFAULT_NIGHT[1]), "set": False},
             "night_colour": engine.night_colour,

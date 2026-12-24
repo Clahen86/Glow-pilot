@@ -6,6 +6,14 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.10.0 – 2026-12-24
+- Weekdays and the weekend can have their own night: learned from automations that tell them apart, or set in the panel (the weekend's start on Friday and Saturday evening, its end on Saturday and Sunday morning)
+- Evening light: from a time of day motion gives a dim colour (red 1 % for the children), and the room can go dark at a set time – weekdays and weekend each their own. Learned from your automation or switched on in the panel
+- The good-night fade can start later on Friday and Saturday
+- A lamp can have its own off time (the table lamp at once, the sofa after 30 min) – learned from your automations, set in the room's settings
+- A light switched on or changed by hand now goes off too once the room has been empty for its time
+- When the smoke alarm stops, every light goes back to how it was (on, off, brightness and colour)
+
 ## 0.9.5 – 2026-12-23
 - The light card shows at once when a dashboard opens: the last rooms are kept on the device and brought up to date a moment after
 - All Glow Pilot cards on a page share one call for the rooms, instead of one each

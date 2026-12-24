@@ -10,7 +10,9 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .importer import _action, _brightness, _hour, _ids, _targets, _walk
+import colorsys
+
+from .importer import _WEEKDAY_RE, _action, _brightness, _hour, _ids, _targets, _walk
 
 # A button reference: an event/sensor entity id, a device id, or "z2m:<friendly name>".
 ButtonKey = tuple[str, Any]  # (ref, channel or None)
@@ -53,6 +55,8 @@ class Learned:
     bedtime: list[dict[str, Any]] = field(default_factory=list)  # {"alias", "lights", "start", "fade_s", "off", "pct"}
     smoke_autos: list[str] = field(default_factory=list)
     smoke_blink: bool = False
+    # {"alias", "lights", "start", "we_start", "colour", "pct", "off", "we_off"}: a dim colour from a time, dark later
+    evening: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _triggers(auto: dict) -> list[dict]:
@@ -105,6 +109,81 @@ def _actions_for(actions: Any, trig_id: str | None) -> list[dict]:
 
     visit(actions)
     return found
+
+
+def _branches_for(actions: Any, trig_id: str) -> list[tuple[Any, list[dict]]]:
+    """(conditions, action nodes) of every choose branch that runs for this trigger id."""
+    out: list[tuple[Any, list[dict]]] = []
+    for node in _walk(actions):
+        for opt in node.get("choose") or [] if isinstance(node.get("choose"), list) else []:
+            if isinstance(opt, dict) and trig_id in _trigger_ids(opt.get("conditions")):
+                out.append((opt.get("conditions"), list(_walk(opt.get("sequence")))))
+    return out
+
+
+def _week_kind(conds: Any) -> str | None:
+    """"week" (weekday() < 5), "weekend" (weekday() >= 5) or None, from a branch's template conditions."""
+    for node in _walk(conds):
+        if node.get("condition") == "template" and isinstance(tpl := node.get("value_template"), str):
+            if m := _WEEKDAY_RE.search(tpl):
+                op, n = m.group(1), int(m.group(2))
+                if (op == "<" and n == 5) or (op == "<=" and n == 4):
+                    return "week"
+                if (op == ">=" and n == 5) or (op == ">" and n == 4):
+                    return "weekend"
+    return None
+
+
+def _colour_name(data: dict[str, Any]) -> str | None:
+    """The night-light colour a turn_on asks for: red, amber or warm (None: something else)."""
+    if isinstance(name := data.get("color_name"), str):
+        return {"red": "red", "orange": "amber", "orangered": "red", "darkorange": "amber"}.get(name.casefold())
+    rgb = data.get("rgb_color")
+    if isinstance(data.get("hs_color"), (list, tuple)) and len(data["hs_color"]) == 2:
+        hue = float(data["hs_color"][0])
+    elif isinstance(rgb, (list, tuple)) and len(rgb) == 3:
+        h, _l, sat = colorsys.rgb_to_hls(*(max(0, min(255, int(c))) / 255 for c in rgb))
+        if sat < 0.3:
+            return None  # white
+        hue = h * 360
+    elif "color_temp_kelvin" in data or "kelvin" in data or "color_temp" in data:
+        return "warm"
+    else:
+        return None
+    if hue < 15 or hue >= 345:
+        return "red"
+    if hue < 50:
+        return "amber"
+    return None
+
+
+def _evening(auto: dict, triggers: list[dict], actions: Any, alias: str) -> dict[str, Any] | None:
+    """A dim colour from a time of day (week and weekend), and the time the room goes dark (Holly&Lilly style)."""
+    starts: dict[str | None, tuple[float, str, int, set[str]]] = {}
+    offs: dict[str | None, tuple[float, set[str]]] = {}
+    for trig in triggers:
+        if _platform(trig) != "time" or (at := _hour(trig.get("at"))) is None or trig.get("id") is None:
+            continue
+        for conds, nodes in _branches_for(actions, str(trig["id"])):
+            kind = _week_kind(conds)
+            ons = [n for n in nodes if _action(n) == "light.turn_on"]
+            for n in ons:
+                data = n.get("data") if isinstance(n.get("data"), dict) else {}
+                colour, pct = _colour_name(data), _brightness(data)
+                if colour and pct is not None and pct <= 30:
+                    starts.setdefault(kind, (at, colour, pct, set(_targets(n)[0])))
+            if not ons and (lights := {e for n in nodes if _action(n) == "light.turn_off" for e in _targets(n)[0]}):
+                offs.setdefault(kind, (at, lights))
+    if not starts:
+        return None
+    week = starts.get("week") or starts.get(None) or starts.get("weekend")
+    we = starts.get("weekend") if starts.get("weekend") is not week else None
+    off = offs.get("week") or offs.get(None) or offs.get("weekend")
+    we_off = offs.get("weekend") if offs.get("weekend") is not off else None
+    lights = set(week[3]) | (off[1] if off else set())
+    return {"alias": alias, "lights": sorted(lights), "start": week[0], "colour": week[1], "pct": week[2],
+            "we_start": we[0] if we and we[0] != week[0] else None, "off": off[0] if off else None,
+            "we_off": we_off[0] if we_off and off and we_off[0] != off[0] else None}
 
 
 def _effect(nodes: Iterable[dict]) -> tuple[set[str], str | None, bool]:
@@ -332,6 +411,8 @@ def learn(configs: list[dict], is_smoke_sensor: Callable[[str], bool] | None = N
             continue
         # ---- a good-night fade: a long dim at one time, off at a later time ----
         times = {str(t.get("id")): _hour(t.get("at")) for t in triggers if _platform(t) == "time"}
+        if times and (ev := _evening(auto, triggers, actions, alias)):
+            res.evening.append(ev)
         if times:
             fade = None
             off_at = None

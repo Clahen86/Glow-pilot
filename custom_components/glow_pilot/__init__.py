@@ -29,9 +29,20 @@ LAMP_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string, vol.Optional("enti
 SAVE_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string, vol.Required("name"): cv.string})
 ROOM_TYPE_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string, vol.Required("type"): cv.string})
 NIGHT_SCHEMA = vol.Schema({vol.Optional("area_id"): vol.Any(None, cv.string), vol.Optional("start"): vol.Any(None, cv.string),
-                           vol.Optional("end"): vol.Any(None, cv.string)})
+                           vol.Optional("end"): vol.Any(None, cv.string),
+                           vol.Optional("weekend_start"): vol.Any(None, cv.string),
+                           vol.Optional("weekend_end"): vol.Any(None, cv.string)})
 BEDTIME_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string, vol.Optional("enabled"): cv.boolean,
-                             vol.Optional("start"): vol.Any(None, cv.string)})
+                             vol.Optional("start"): vol.Any(None, cv.string),
+                             vol.Optional("weekend_start"): vol.Any(None, cv.string)})
+EVENING_SCHEMA = vol.Schema({
+    vol.Required("area_id"): cv.string, vol.Optional("enabled"): vol.Any(None, cv.boolean),
+    vol.Optional("start"): vol.Any(None, cv.string), vol.Optional("weekend_start"): vol.Any(None, cv.string),
+    vol.Optional("colour"): vol.Any(None, vol.In(["amber", "red", "warm"])),
+    vol.Optional("pct"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=1, max=100))),
+    vol.Optional("off"): vol.Any(None, cv.string), vol.Optional("weekend_off"): vol.Any(None, cv.string),
+    vol.Optional("reset"): cv.boolean,
+})
 RENAME_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string, vol.Required("mood"): cv.string,
                             vol.Required("name"): cv.string})
 
@@ -59,6 +70,7 @@ VALUES_SCHEMA = vol.Schema({
     vol.Optional("warn"): vol.Any(None, cv.boolean),
     vol.Optional("humidity_hold_above"): vol.Any(None, _off_or_pct),
     vol.Optional("auto_on_lights"): vol.Any(None, vol.All(cv.ensure_list, [cv.entity_id])),
+    vol.Optional("light_timeouts"): vol.Any(None, {cv.entity_id: vol.All(vol.Coerce(float), vol.Range(min=0, max=240))}),
 })
 AREA_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string})
 WAKEUP_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string, vol.Optional("time"): vol.Any(None, cv.string),
@@ -100,7 +112,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         await _engine(hass).async_set_night_colour(call.data["colour"])
 
     async def set_night(call: ServiceCall) -> None:
-        await _engine(hass).async_set_night(call.data.get("area_id"), call.data.get("start"), call.data.get("end"))
+        await _engine(hass).async_set_night(call.data.get("area_id"), call.data.get("start"), call.data.get("end"),
+                                            call.data.get("weekend_start"), call.data.get("weekend_end"))
 
     async def set_wakeup(call: ServiceCall) -> None:
         await _engine(hass).routines.async_set_wakeup(call.data["area_id"], call.data.get("time"),
@@ -108,7 +121,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def set_bedtime(call: ServiceCall) -> None:
         await _engine(hass).routines.async_set_bedtime(call.data["area_id"], call.data.get("enabled"),
-                                                        call.data.get("start"))
+                                                        call.data.get("start"), call.data.get("weekend_start"))
+
+    async def set_evening(call: ServiceCall) -> None:
+        await _engine(hass).routines.async_set_evening(
+            call.data["area_id"], {k: v for k, v in call.data.items() if k != "area_id"})
 
     async def rename_mood(call: ServiceCall) -> None:
         await _engine(hass).async_rename_mood(call.data["area_id"], call.data["mood"], call.data["name"])
@@ -132,6 +149,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, "set_room_values", set_room_values, schema=VALUES_SCHEMA)
     hass.services.async_register(DOMAIN, "reset_room_values", reset_room_values, schema=AREA_SCHEMA)
     hass.services.async_register(DOMAIN, "set_bedtime", set_bedtime, schema=BEDTIME_SCHEMA)
+    hass.services.async_register(DOMAIN, "set_evening", set_evening, schema=EVENING_SCHEMA)
     hass.services.async_register(DOMAIN, "rename_mood", rename_mood, schema=RENAME_SCHEMA)
     hass.services.async_register(DOMAIN, "set_room_type", set_room_type, schema=ROOM_TYPE_SCHEMA)
     hass.services.async_register(DOMAIN, "set_mood_shown", set_mood_shown, schema=vol.Schema({

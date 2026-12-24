@@ -175,7 +175,8 @@ async def test_manual_change_holds_light(hass, gp, freezer):
     await motion(hass, state="off")
     later(hass, freezer, 3)
     await hass.async_block_till_done()
-    assert calls["off"][0].data["entity_id"] == ["light.hall_2"]  # hall_1 is held and no longer ours
+    # The hold keeps motion from changing hall_1, but an empty room still goes dark: both off.
+    assert sorted(calls["off"][0].data["entity_id"]) == ["light.hall_1", "light.hall_2"]
 
 
 async def test_manual_off_blocks_until_room_empty(hass, gp, freezer):

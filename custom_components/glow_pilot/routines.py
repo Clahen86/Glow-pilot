@@ -54,6 +54,25 @@ def fade_level(elapsed_s: float, fade_s: float, start_pct: int, goal_pct: int) -
     return max(1, round(start_pct + (goal_pct - start_pct) * f))
 
 
+_RESTORE_COLOUR = {"color_temp": "color_temp_kelvin", "hs": "hs_color", "xy": "xy_color", "rgb": "rgb_color",
+                   "rgbw": "rgbw_color", "rgbww": "rgbww_color"}
+
+
+def restore_data(attrs: dict[str, Any]) -> dict[str, Any]:
+    """light.turn_on data that puts a light back as it was: brightness, its colour (in its own mode), its effect."""
+    data: dict[str, Any] = {}
+    if isinstance(b := attrs.get("brightness"), (int, float)):
+        data["brightness"] = int(b)
+    key = _RESTORE_COLOUR.get(str(attrs.get("color_mode")))
+    if key and attrs.get(key) is not None:
+        v = attrs[key]
+        data[key] = list(v) if isinstance(v, (list, tuple)) else v
+    if (fx := attrs.get("effect")) and str(fx).casefold() not in ("none", "off", "solid") \
+            and fx in (attrs.get("effect_list") or []):
+        data["effect"] = fx
+    return data
+
+
 class Routines:
     def __init__(self, engine: Engine) -> None:
         self.e = engine
@@ -76,6 +95,12 @@ class Routines:
         self.away: dict[str, Any] = {}  # {"light", "area", "until"} while a light is on for the empty house
         self._away_next: datetime | None = None
         self._blink: list[Callable[[], None]] = []
+        self._before_alarm: dict[str, tuple[str, dict[str, Any], tuple[bool, bool, bool]]] = {}  # light -> how it was
+        # Evening light: from a time on (the weekend may have its own) motion gives a dim colour, and the room may
+        # go dark at a set time. Learned from the owner's automations, changed or switched on in the panel.
+        self.evening_learned: dict[str, dict[str, Any]] = {}  # area -> as learned
+        self.evening_set: dict[str, dict[str, Any]] = {}  # area -> the owner's changes (stored)
+        self.evening: dict[str, dict[str, Any]] = {}  # area -> in use (learned + changes)
 
     # ---------- store ----------
 
@@ -83,11 +108,12 @@ class Routines:
         self.smoke_light = data.get("smoke_light", True) is not False
         self.wakeup = {a: v for a, v in (data.get("wakeup") or {}).items() if isinstance(v, dict)}
         self.bedtime_set = {a: v for a, v in (data.get("bedtime") or {}).items() if isinstance(v, dict)}
+        self.evening_set = {a: v for a, v in (data.get("evening") or {}).items() if isinstance(v, dict)}
         self.away_lights = data.get("away_lights", True) is not False
 
     def store_data(self) -> dict[str, Any]:
         return {"smoke_light": self.smoke_light, "wakeup": self.wakeup, "bedtime": self.bedtime_set,
-                "away_lights": self.away_lights}
+                "away_lights": self.away_lights, "evening": self.evening_set}
 
     # ---------- discovery ----------
 
@@ -115,7 +141,13 @@ class Routines:
                 continue
             area_id = self.e._light_area[lights[0]]
             self.bedtime_learned[area_id] = {**fade, "lights": lights}
+        self.evening_learned = {}
+        for ev in self.e.extra.evening:
+            lights = [x for x in ev["lights"] if x in self.e._light_area]
+            if lights:
+                self.evening_learned.setdefault(self.e._light_area[lights[0]], {**ev, "lights": lights})
         self._apply_bedtime_set()
+        self._apply_evening_set()
 
     def _apply_bedtime_set(self) -> None:
         """The learned fades with the owner's changes: switched off, or moved to another time (same length)."""
@@ -123,13 +155,25 @@ class Routines:
         for area_id, fade in self.bedtime_learned.items():
             own = self.bedtime_set.get(area_id) or {}
             fade = dict(fade)
+            length = (fade["off"] - fade["start"]) % 24
             if start := own.get("start"):
                 try:
                     new = circadian.parse_hhmm(start)
                 except ValueError:
                     new = fade["start"]
-                fade["off"] = (fade["off"] + new - fade["start"]) % 24
+                fade["off"] = (new + length) % 24
                 fade["start"] = new
+            we = own.get("we_start")
+            if we is None and fade.get("we_start") is not None:  # learned for the weekend, moved like the week
+                we = circadian.hhmm(fade["we_start"])
+            fade.pop("we_start", None)
+            fade.pop("we_off", None)
+            if we:
+                try:
+                    fade["we_start"] = circadian.parse_hhmm(we)
+                    fade["we_off"] = (fade["we_start"] + length) % 24
+                except ValueError:
+                    pass
             fade["enabled"] = own.get("on", True) is not False
             self.bedtime[area_id] = fade
 
@@ -167,6 +211,10 @@ class Routines:
                               "off": circadian.hhmm(b["off"]), "pct": b["pct"], "from": b["alias"]}
             if not b["enabled"]:
                 out["bedtime"]["enabled"] = False
+            if b.get("we_start") is not None:
+                out["bedtime"]["weekend"] = circadian.hhmm(b["we_start"])
+        if (ev := self.evening.get(area_id)) and ev["enabled"]:
+            out["evening"] = self.evening_info(ev)
         if tvs := [m for m, a in self.tvs.items() if a == area_id]:
             out["tv"] = tvs
         return out
@@ -261,6 +309,9 @@ class Routines:
                 self._bedtime_tick(area_id, fade, now, hour)
         for area_id, wake in list(self.wakeup.items()):
             self._wake_tick(area_id, wake, now)
+        for area_id, ev in self.evening.items():
+            if ev["enabled"]:
+                self._evening_tick(area_id, ev, now, hour)
         self._away_tick(now, hour)
 
     # bedtime
@@ -270,7 +321,9 @@ class Routines:
         if not area:
             return
         running = self._fading.get(area_id)
-        if running is None and abs(hour - fade["start"]) < 1 / 120:  # this minute
+        weekend = fade.get("we_start") is not None and circadian.day_off_tomorrow(now)
+        start = fade["we_start"] if weekend else fade["start"]
+        if running is None and abs(hour - start) < 1 / 120:  # this minute
             persons = [p for x in fade.get("persons", []) if (p := self.hass.states.get(x))]
             if not self.anyone_home() or (persons and not any(p.state == "home" for p in persons)):
                 self._log(area, "bedtime", "skip", [], "good-night fade: nobody home", True)
@@ -282,13 +335,14 @@ class Routines:
             acted = self.e.is_control(area_id)
             self._log(area, "bedtime", "turn_on", sorted(lit),
                       f"good-night: dims to {fade['pct']} % over {round(fade['fade_s'] / 60)} min, off at "
-                      f"{circadian.hhmm(fade['off'])}", acted)
+                      f"{circadian.hhmm(fade['we_off'] if weekend else fade['off'])}", acted)
             if acted:
-                self._fading[area_id] = {"started": dt_util.utcnow(), "from": lit}
+                self._fading[area_id] = {"started": dt_util.utcnow(), "from": lit,
+                                         "off": fade["we_off"] if weekend else fade["off"]}
             return
         if running is None:
             return
-        if abs(hour - fade["off"]) < 1 / 120:
+        if abs(hour - running.get("off", fade["off"])) < 1 / 120:
             self._fading.pop(area_id, None)
             targets = [x for x in running["from"] if (st := self.hass.states.get(x)) and st.state == STATE_ON
                        and not self.e._held(self.e.lights[x])]
@@ -306,8 +360,11 @@ class Routines:
             pct = fade_level(elapsed, fade["fade_s"], start_pct, fade["pct"])
             self.e._send("turn_on", {"entity_id": [x], "brightness_pct": pct}, [x], STATE_ON)
 
-    async def async_set_bedtime(self, area_id: str, on: bool | None, start: str | None) -> None:
-        """Switch the learned good-night fade off or on, or move it to another time (it keeps its length)."""
+    async def async_set_bedtime(self, area_id: str, on: bool | None, start: str | None,
+                                we_start: str | None = None) -> None:
+        """Switch the learned good-night fade off or on, or move it to another time (it keeps its length).
+
+        we_start: its own time on Friday and Saturday evening ("" = same as the week)."""
         area = self.e.area_or_raise(area_id)
         if area_id not in self.bedtime_learned:
             raise ServiceValidationError(f"No good-night routine was learned for {area.name}")
@@ -324,6 +381,16 @@ class Routines:
                     own["start"] = circadian.hhmm(circadian.parse_hhmm(start))
                 except ValueError as err:
                     raise ServiceValidationError(f"{start!r} is not a time like 22:30") from err
+        if we_start is not None:
+            if we_start == "":
+                own["we_start"] = ""  # same as the week (also over a learned weekend time)
+                if self.bedtime_learned[area_id].get("we_start") is None:
+                    own.pop("we_start")
+            else:
+                try:
+                    own["we_start"] = circadian.hhmm(circadian.parse_hhmm(we_start))
+                except ValueError as err:
+                    raise ServiceValidationError(f"{we_start!r} is not a time like 23:00") from err
         own = {k: v for k, v in own.items() if not (k == "on" and v is True)}
         if own:
             self.bedtime_set[area_id] = own
@@ -476,8 +543,12 @@ class Routines:
     def smoke_on(self, sensor: str) -> None:
         if not self.smoke_light:
             return
-        self.alarm = True
         lights = self._all_lights()
+        if not self.alarm:  # how every light was, to put it back when the smoke is gone
+            self._before_alarm = {
+                x: (st.state, dict(st.attributes), (rt.ours, rt.shadow_ours, rt.by_hand))
+                for x in lights if (st := self.hass.states.get(x)) and (rt := self.e.lights.get(x))}
+        self.alarm = True
         if not lights:
             return
         self.e.signals.stop()
@@ -528,13 +599,138 @@ class Routines:
 
     @callback
     def smoke_clear(self) -> None:
-        """All smoke sensors are off again: the lights stay on, normal rules take over (empty rooms go off)."""
+        """All smoke sensors are off again: every light goes back to how it was before the alarm."""
         if not self.alarm or any((st := self.hass.states.get(s)) and st.state == STATE_ON for s in self.smoke):
             return
         self.alarm = False
+        for unsub in self._blink:
+            unsub()
+        self._blink.clear()
+        before, self._before_alarm = self._before_alarm, {}
+        off = sorted(x for x, (state, _a, _r) in before.items() if state == STATE_OFF)
+        if off:
+            self.e._send("turn_off", {"entity_id": off}, off, STATE_OFF)
+        for x, (state, attrs, _r) in sorted(before.items()):
+            if state == STATE_ON:
+                self.e._send("turn_on", {"entity_id": [x], **restore_data(attrs)}, [x], STATE_ON)
+        for x, (_s, _a, (ours, shadow_ours, by_hand)) in before.items():
+            if rt := self.e.lights.get(x):
+                rt.ours, rt.shadow_ours, rt.by_hand = ours, shadow_ours, by_hand
         for area in self.e.light_areas.values():
-            self.e._decide(area, "smoke", "hold", [], "smoke gone: lights stay on until the room is empty")
+            back = sorted(x for x in area.lights if x in before)
+            self.e._decide(area, "smoke", "hold", back, "smoke gone: every light back to how it was")
             self.e._maybe_start_timer(area)
+
+    # ---------- evening light ----------
+
+    def _apply_evening_set(self) -> None:
+        """The learned evening lights with the owner's changes; an owner's own where nothing was learned."""
+        self.evening = {}
+        for area_id in set(self.evening_learned) | set(self.evening_set):
+            base = dict(self.evening_learned.get(area_id) or {"alias": None, "start": 19.0, "colour": "amber",
+                                                              "pct": 10, "enabled": False})
+            base.setdefault("enabled", True)
+            own = self.evening_set.get(area_id) or {}
+            for key in ("start", "we_start", "off", "we_off"):
+                if key in own:
+                    try:
+                        base[key] = circadian.parse_hhmm(own[key]) if own[key] else None
+                    except ValueError:
+                        pass
+            if own.get("colour") in circadian.NIGHT_COLOURS:
+                base["colour"] = own["colour"]
+            if isinstance(own.get("pct"), int):
+                base["pct"] = max(1, min(100, own["pct"]))
+            if "on" in own:
+                base["enabled"] = bool(own["on"])
+            self.evening[area_id] = base
+
+    def evening_info(self, ev: dict[str, Any]) -> dict[str, Any]:
+        h = lambda v: circadian.hhmm(v) if v is not None else None  # noqa: E731
+        return {"enabled": ev["enabled"], "start": h(ev.get("start")), "weekend": h(ev.get("we_start")),
+                "off": h(ev.get("off")), "weekend_off": h(ev.get("we_off")), "colour": ev.get("colour", "amber"),
+                "pct": ev.get("pct", 10), "from": ev.get("alias")}
+
+    def evening_now(self, area: Area, now: datetime) -> dict[str, Any] | None:
+        """The room's evening light when it applies now (from its start to its off time, or the night)."""
+        ev = self.evening.get(area.area_id)
+        if not ev or not ev["enabled"] or ev.get("start") is None:
+            return None
+        weekend = circadian.day_off_tomorrow(now)
+        start = ev["we_start"] if weekend and ev.get("we_start") is not None else ev["start"]
+        off = ev["we_off"] if weekend and ev.get("we_off") is not None else ev.get("off")
+        end = off if off is not None else circadian.night_start(self.e.night_of(area), now)
+        h = now.hour + now.minute / 60
+        if end <= start:
+            end = 24.0  # an end after midnight: the evening light lasts to midnight, then the night takes over
+        return ev if start <= h < end else None
+
+    def _evening_tick(self, area_id: str, ev: dict[str, Any], now: datetime, hour: float) -> None:
+        area = self.e.light_areas.get(area_id)
+        if not area:
+            return
+        weekend = circadian.day_off_tomorrow(now)
+        start = ev["we_start"] if weekend and ev.get("we_start") is not None else ev.get("start")
+        off = ev["we_off"] if weekend and ev.get("we_off") is not None else ev.get("off")
+        acted = self.e.is_control(area_id)
+        lit = {x: dict(st.attributes) for x in area.lights if (st := self.hass.states.get(x)) and st.state == STATE_ON}
+        if off is not None and abs(hour - off) < 1 / 120:
+            if lit:
+                targets = sorted(lit)
+                self._log(area, "evening", "turn_off", targets, f"evening light: the room goes dark at "
+                          f"{circadian.hhmm(off)}", acted)
+                if acted:
+                    self.e._end_mood(area_id)
+                    for x in targets:
+                        self.e.lights[x].hold_until = None
+                    self.e._switch_off(targets)
+            return
+        if start is None or abs(hour - start) >= 1 / 120 or area_id in self.e.active_mood:
+            return
+        targets = sorted(x for x in lit if not self.e._held(self.e.lights[x]))
+        if not targets:
+            return
+        t = self.e.room_target(area, now)
+        self._log(area, "evening", "turn_on", targets,
+                  f"evening light: {ev.get('colour', 'amber')} {t.brightness_pct} % from {circadian.hhmm(start)}", acted)
+        if acted:
+            for x in targets:
+                self.e._send("turn_on", {"entity_id": [x], **circadian.payload(t, lit[x])}, [x], STATE_ON)
+
+    async def async_set_evening(self, area_id: str, values: dict[str, Any]) -> None:
+        """The evening light for a room: on/off, start (and the weekend's), colour, brightness, the time it goes dark.
+
+        A time of "" takes it away (the weekend then follows the week); reset: back to what was learned."""
+        self.e.area_or_raise(area_id)
+        own = {} if values.get("reset") else dict(self.evening_set.get(area_id) or {})
+        if "enabled" in values and values["enabled"] is not None:
+            own["on"] = bool(values["enabled"])
+        for key, name in (("start", "start"), ("we_start", "weekend_start"), ("off", "off"), ("we_off", "weekend_off")):
+            if name not in values or values[name] is None:
+                continue
+            v = values[name]
+            if v == "":
+                own[key] = ""
+                continue
+            try:
+                own[key] = circadian.hhmm(circadian.parse_hhmm(v))
+            except ValueError as err:
+                raise ServiceValidationError(f"{v!r} is not a time like 19:00") from err
+        if values.get("colour") is not None:
+            if values["colour"] not in circadian.NIGHT_COLOURS:
+                raise ServiceValidationError("colour: amber, red or warm")
+            own["colour"] = values["colour"]
+        if values.get("pct") is not None:
+            own["pct"] = max(1, min(100, int(values["pct"])))
+        if area_id not in self.evening_learned and own.get("start") == "":
+            own.pop("start")
+        if own:
+            self.evening_set[area_id] = own
+        else:
+            self.evening_set.pop(area_id, None)
+        self._apply_evening_set()
+        await self.e.store.async_save(self.e._store_data())
+        self.e._notify()
 
     def stop(self) -> None:
         for unsub in [*self._tv_off.values(), *self._blink]:

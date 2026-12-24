@@ -67,7 +67,7 @@ AUTO_STEP_PCT = 8  # the Automatic mood moves brightness at most this much per d
 ROOM_TYPES = (HALLWAY, BATHROOM, LIVING, KITCHEN, BEDROOM, KIDS, OTHER)
 # Per-room values the owner can set in the panel (glow_pilot.set_room_values): own > learned > default.
 VALUE_KEYS = ("timeout_min", "max_pct", "day_pct", "night_pct", "lux_below", "min_pct", "warn",
-              "humidity_hold_above", "auto_on_lights")
+              "humidity_hold_above", "auto_on_lights", "light_timeouts")
 _BAD = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 
@@ -93,6 +93,7 @@ class LightRT:
     shadow_ours: bool = False  # we would have turned it on (shadow mode)
     hold_until: datetime | None = None  # manual change: hands off until then
     blocked: bool = False  # manually switched off: no auto-on until the room has been empty
+    by_hand: bool = False  # switched on or changed by hand: still goes off once the room is empty
     sent_at: float = 0.0
     sent_state: str = ""
 
@@ -110,6 +111,7 @@ class Engine:
         self.counts: dict[str, int] = {}
         self._dark: dict[str, bool] = {}
         self._timers: dict[str, Callable[[], None]] = {}
+        self._empty_since: dict[str, datetime] = {}  # area -> when the off countdown started
         self._ctx: deque[str] = deque(maxlen=200)
         self._motion_areas: dict[str, set[str]] = {}
         self._light_area: dict[str, str] = {}
@@ -141,7 +143,8 @@ class Engine:
         self.routines = Routines(self)
         self.room_types: dict[str, str] = {}  # area -> room type set with glow_pilot.set_room_type (stored)
         self.room_source: dict[str, str] = {}  # area -> where its room type came from
-        self.nights: dict[str, list[float]] = {}  # area (or "*": whole house) -> [start, end] hours (stored)
+        # area (or "*": whole house) -> [start, end] or [start, end, weekend start, weekend end] hours (stored)
+        self.nights: dict[str, list[float]] = {}
         self.night_colour: str = circadian.DEFAULT_NIGHT_COLOUR  # the night light's colour (amber, red, warm)
         self.room_values: dict[str, dict[str, Any]] = {}  # area -> own values set by the owner (stored)
         self.plug_ignored: set[str] = set()  # lamp-like switches the owner said no to (stored)
@@ -170,8 +173,8 @@ class Engine:
         self.room_types = {a: t for a, t in (data.get("room_types") or {}).items() if t in ROOM_TYPES}
         if data.get("night_colour") in circadian.NIGHT_COLOURS:
             self.night_colour = data["night_colour"]
-        self.nights = {a: [float(v[0]), float(v[1])] for a, v in (data.get("nights") or {}).items()
-                       if isinstance(v, list) and len(v) == 2}
+        self.nights = {a: [float(x) for x in v] for a, v in (data.get("nights") or {}).items()
+                       if isinstance(v, list) and len(v) in (2, 4)}
         self.room_values = {a: {k: x for k, x in v.items() if k in VALUE_KEYS}
                             for a, v in (data.get("room_values") or {}).items() if isinstance(v, dict)}
         # The mood a room was in survives a restart.
@@ -318,14 +321,20 @@ class Engine:
         await self.store.async_save(self._store_data())
         self._notify()
 
-    def night_of(self, area: Area | None) -> tuple[float, float]:
-        """Set for the room > set for the house > learned from the room's automations > 23–06."""
+    def night_of(self, area: Area | None) -> circadian.Night:
+        """Set for the room > set for the house > learned from the room's automations > 23–06.
+
+        (start, end), or with a weekend of its own (start, end, weekend start, weekend end)."""
         if area is not None and (n := self.nights.get(area.area_id)):
-            return n[0], n[1]
+            return tuple(n)
         if n := self.nights.get("*"):
-            return n[0], n[1]
+            return tuple(n)
         learned = self.learned(area) if area is not None else None
         if learned and learned.night_start is not None and learned.night_end is not None:
+            if learned.night_we_start is not None or learned.night_we_end is not None:
+                return (learned.night_start, learned.night_end,
+                        learned.night_we_start if learned.night_we_start is not None else learned.night_start,
+                        learned.night_we_end if learned.night_we_end is not None else learned.night_end)
             return learned.night_start, learned.night_end
         return circadian.DEFAULT_NIGHT
 
@@ -337,7 +346,9 @@ class Engine:
         learned = self.learned(area)
         return "learned" if learned.night_start is not None and learned.night_end is not None else "default"
 
-    async def async_set_night(self, area_id: str | None, start: str | None, end: str | None) -> None:
+    async def async_set_night(self, area_id: str | None, start: str | None, end: str | None,
+                              we_start: str | None = None, we_end: str | None = None) -> None:
+        """The night for a room (or the house); the weekend may have its own (empty: same as the week)."""
         key = "*"
         if area_id:
             self.area_or_raise(area_id)
@@ -351,7 +362,18 @@ class Engine:
                 raise ServiceValidationError("start and end must be times like 22:30") from err
             if s_h == e_h:
                 raise ServiceValidationError("start and end can't be the same")
-            self.nights[key] = [s_h, e_h]
+            night = [s_h, e_h]
+            if we_start or we_end:
+                try:
+                    ws = circadian.parse_hhmm(we_start) if we_start else s_h
+                    we = circadian.parse_hhmm(we_end) if we_end else e_h
+                except ValueError as err:
+                    raise ServiceValidationError("the weekend's start and end must be times like 23:30") from err
+                if ws == we:
+                    raise ServiceValidationError("the weekend's start and end can't be the same")
+                if (ws, we) != (s_h, e_h):
+                    night += [ws, we]
+            self.nights[key] = night
         await self.store.async_save(self._store_data())
         self._notify()
 
@@ -415,7 +437,21 @@ class Engine:
             "warn": True if learned.warn_pct is not None else None,
             "humidity_hold_above": max(learned.humidity.values()) if learned.humidity else None,
             "auto_on_lights": self._auto_on_learned(area),
+            "light_timeouts": self._light_timeouts_learned(area),
         }
+
+    def _light_timeouts_learned(self, area: Area) -> dict[str, float] | None:
+        """Lamps the owner's automations switch off sooner (or later) than the room: light -> minutes."""
+        learned = self.learned(area)
+        room = learned.timeout_min
+        if room is None or not learned.light_timeout:
+            return None
+        out = {}
+        for light in area.lights:
+            mins = [m for t, m in learned.light_timeout.items() if light == t or light in self.disc.groups.get(t, ())]
+            if mins and max(mins) != room:
+                out[light] = max(mins)
+        return out or None
 
     def default_values(self, area: Area) -> dict[str, Any]:
         """Glow Pilot's own choice per value. day_pct None: follows the sun."""
@@ -424,6 +460,7 @@ class Engine:
             "night_pct": circadian.NIGHT_PCT, "lux_below": LUX_ON_BELOW, "min_pct": circadian.low_pct(area.room),
             "warn": False, "humidity_hold_above": False,
             "auto_on_lights": [] if area.room == LIVING else list(area.lights),
+            "light_timeouts": {},
         }
 
     def _own_value(self, area: Area, key: str) -> Any:
@@ -432,6 +469,8 @@ class Engine:
             return None
         if key == "auto_on_lights":
             return [light for light in area.lights if light in own[key]]  # lights that left the room drop out
+        if key == "light_timeouts":
+            return {light: float(m) for light, m in own[key].items() if light in area.lights}
         return own[key]
 
     def value(self, area: Area, key: str) -> Any:
@@ -487,6 +526,14 @@ class Engine:
                 if wrong:
                     raise ServiceValidationError(f"Not a light in {area.name}: {', '.join(wrong)}")
                 val = [light for light in area.lights if light in val]
+            elif key == "light_timeouts":
+                wrong = [x for x in val if x not in area.lights]
+                if wrong:
+                    raise ServiceValidationError(f"Not a light in {area.name}: {', '.join(wrong)}")
+                val = {light: float(m) for light, m in val.items()}
+                if not val:
+                    own.pop(key, None)
+                    continue
             elif key == "humidity_hold_above" and val is not False:
                 val = float(val)
             own[key] = val
@@ -521,6 +568,7 @@ class Engine:
             "room_type_source": self.room_source.get(area.area_id, "name"),
             "night_start": circadian.hhmm(self.night_of(area)[0]),
             "night_end": circadian.hhmm(self.night_of(area)[1]),
+            "night_weekend": [circadian.hhmm(x) for x in self.night_of(area)[2:4]] or None,
             "night_source": self.night_source(area),
         }
         if own := self.room_values.get(area.area_id):
@@ -629,12 +677,22 @@ class Engine:
     def _light_clear(self, area: Area, light: str) -> bool:
         return self._clear(self.sensors_for(area, light))
 
+    def light_timeout(self, area: Area, light: str, room: float | None = None) -> float:
+        """Minutes without motion before this lamp goes off: its own, else the room's."""
+        own = self.value(area, "light_timeouts") or {}
+        if light in own:
+            return float(own[light])
+        return float(room if room is not None else self.value(area, "timeout_min"))
+
     @callback
     def _maybe_start_timer(self, area: Area) -> None:
         self._cancel_timer(area.area_id)
-        if not any(self._light_clear(area, light) for light in area.lights):
+        clear = [light for light in area.lights if self._light_clear(area, light)]
+        if not clear:
             return
-        minutes = self.settings(area)["timeout_min"]
+        room = self.value(area, "timeout_min")
+        minutes = min(self.light_timeout(area, light, room) for light in clear)
+        self._empty_since[area.area_id] = dt_util.utcnow()
         self._timers[area.area_id] = async_call_later(
             self.hass, timedelta(minutes=minutes), callback(lambda _now, a=area.area_id: self._timeout(a))
         )
@@ -644,9 +702,9 @@ class Engine:
             cancel()
 
     def _off_candidate(self, area: Area, light: str, control: bool) -> bool:
-        """A light the timeout may switch off: ours, or any lit light that motion never switches on."""
+        """A light the timeout may switch off: ours, one set by hand, or any lit light motion never switches on."""
         rt = self.lights[light]
-        return (rt.ours if control else rt.shadow_ours) or light not in self.auto_on_lights(area)
+        return (rt.ours if control else rt.shadow_ours) or rt.by_hand or light not in self.auto_on_lights(area)
 
     def _humid(self, area: Area) -> tuple[str, float, float] | None:
         """A humidity gate (own or learned) that says: keep the lights on (sensor, value, limit)."""
@@ -666,7 +724,10 @@ class Engine:
             return
         control = self.is_control(area_id)
         targets: list[str] = []
-        held_until: list[datetime] = []
+        room = self.value(area, "timeout_min")
+        since = self._empty_since.get(area_id) or dt_util.utcnow()
+        empty_min = (dt_util.utcnow() - since).total_seconds() / 60
+        later: list[float] = []  # lamps with a longer time of their own: minutes still to go
         for light in area.lights:
             if not self._light_clear(area, light):
                 continue
@@ -675,17 +736,15 @@ class Engine:
             state = self.hass.states.get(light)
             if not (state and state.state == STATE_ON and self._off_candidate(area, light, control)):
                 continue
-            if self._held(rt):
-                if light not in self.auto_on_lights(area) and rt.hold_until:
-                    held_until.append(rt.hold_until)
+            if (left := self.light_timeout(area, light, room) - empty_min) > 0.05:
+                later.append(left)
                 continue
+            # Set by hand counts too: the hold keeps motion from changing it, not the light on in an empty room.
             targets.append(light)
-        if held_until and not targets:
-            # A light set by hand in a room we don't switch on: switch it off once the hold ends.
-            self._timers[area_id] = async_call_later(
-                self.hass, max(held_until) - dt_util.utcnow() + timedelta(seconds=1),
-                callback(lambda _now, a=area_id: self._timeout(a)))
         if not targets:
+            if later:
+                self._timers[area_id] = async_call_later(
+                    self.hass, timedelta(minutes=min(later)), callback(lambda _now, a=area_id: self._timeout(a)))
             return
         if hum := self._humid(area):
             sensor, value, limit = hum
@@ -695,7 +754,7 @@ class Engine:
             self._timers[area_id] = async_call_later(
                 self.hass, timedelta(minutes=HUMIDITY_RECHECK_MIN), callback(lambda _now, a=area_id: self._timeout(a)))
             return
-        minutes = self.settings(area)["timeout_min"]
+        minutes = max(self.light_timeout(area, light, room) for light in targets)
         if playing := self._mood_keeps_on(area):
             reason = f"mood {self.active_mood[area_id]} while {playing} plays: stays on"
             if (self.decisions.get(area_id) or {}).get("reason") != reason:
@@ -707,11 +766,16 @@ class Engine:
         reason = f"no motion for {minutes:g} min"
         if warn is not None:
             reason += f" (dims to {warn[0]} % for {WARN_SECONDS} s first)"
+        if later:  # lamps with a longer time of their own: the countdown goes on for them
+            self._timers[area_id] = async_call_later(
+                self.hass, timedelta(minutes=min(later)), callback(lambda _now, a=area_id: self._timeout(a)))
         self._decide(area, "timeout", "turn_off", targets, reason)
         for light in targets:
             self.lights[light].shadow_ours = False
         if not control:
             return
+        for light in targets:
+            self.lights[light].hold_until = None  # the room is empty: a hand-set light goes off like the rest
         self._end_mood(area_id)  # an automatic action ends the mood
         if warn is None:
             self._switch_off(targets)
@@ -748,7 +812,7 @@ class Engine:
     def _switch_off(self, targets: list[str]) -> None:
         self._send("turn_off", {"entity_id": targets}, targets, STATE_OFF)
         for light in targets:
-            self.lights[light].ours = False
+            self.lights[light].ours = self.lights[light].by_hand = False
 
     def _cancel_warning(self, area: Area, trigger: str) -> bool:
         """Motion during the warning dim: back to how it was."""
@@ -766,6 +830,7 @@ class Engine:
     @callback
     def _motion_on(self, area: Area, trigger: str) -> None:
         self._cancel_timer(area.area_id)
+        self._empty_since.pop(area.area_id, None)
         if self._cancel_warning(area, trigger):
             return
         if area.area_id in self.testing:
@@ -843,7 +908,7 @@ class Engine:
             data = circadian.payload(t, dict(states[light].attributes))
             groups.setdefault(tuple(sorted(data.items())), []).append(light)
             if control:
-                self.lights[light].ours = True
+                self.lights[light].ours, self.lights[light].by_hand = True, False
             else:
                 self.lights[light].shadow_ours = True
         if control:
@@ -912,10 +977,18 @@ class Engine:
         if lux is True:
             lux = self._room_lux(area, s) if s["lux_sensors"] else None
         daylight, curve = self.daylight_scale(area, lux)
-        return circadian.target(now or dt_util.now(), self._elevation(), area.room, s["max_pct"], lux=daylight,
-                                lux_below=s["lux_below"], day_pct=s["day_pct"], night_pct=s["night_pct"],
-                                night=self.night_of(area), min_pct=s["min_pct"], night_colour=self.night_colour,
-                                cloud=None if daylight is not None else self._cloud(), curve=curve)
+        now = now or dt_util.now()
+        t = circadian.target(now, self._elevation(), area.room, s["max_pct"], lux=daylight,
+                             lux_below=s["lux_below"], day_pct=s["day_pct"], night_pct=s["night_pct"],
+                             night=self.night_of(area), min_pct=s["min_pct"], night_colour=self.night_colour,
+                             cloud=None if daylight is not None else self._cloud(), curve=curve)
+        if t.phase != "night" and (ev := self.routines.evening_now(area, now)):
+            # The evening light: the owner's dim colour from its time on (red 1 % for the children …)
+            colour = ev.get("colour", "amber")
+            pct = min(int(ev.get("pct") or 10), s["max_pct"] or 100)
+            return circadian.Target(max(1, pct), circadian.NIGHT_K, "evening", "evening light",
+                                    circadian.NIGHT_COLOURS.get(colour))
+        return t
 
     def lamp_curve(self, area: Area) -> tuple[circadian.Curve | None, float]:
         """What the room's lamps add on its sensor per brightness, and the sensor's dark reading.
@@ -1134,7 +1207,7 @@ class Engine:
             if self.active_mood.get(area_id) == moods.AUTO:
                 self._follow_auto(area, now)
                 continue
-            if area_id in self.active_mood:
+            if area_id in self.active_mood or self.routines.evening_now(area, now):
                 continue
             goal = circadian.target(now, elevation, area.room, night=self.night_of(area)).kelvin
             for light in area.lights:
@@ -1221,6 +1294,7 @@ class Engine:
                 rt.shadow_ours = False
             return
         rt.ours = rt.shadow_ours = False
+        rt.by_hand = new.state == STATE_ON
         if new.state == STATE_OFF:
             rt.blocked = True
             reason = "switched off by hand: stays off until the room has been empty"
@@ -1644,7 +1718,7 @@ class Engine:
         for light in targets:
             rt = self.lights[light]
             rt.ours = rt.shadow_ours = rt.blocked = False
-            rt.hold_until = until
+            rt.by_hand, rt.hold_until = True, until
         what = ", ".join(x for x in (
             "on" if on else "", f"{brightness_pct} %" if brightness_pct is not None else "",
             f"{kelvin} K" if kelvin is not None else "") if x)

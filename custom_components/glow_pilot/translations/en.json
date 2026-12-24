@@ -150,6 +150,14 @@
         "end": {
           "name": "End",
           "description": "When the night ends."
+        },
+        "weekend_start": {
+          "name": "Weekend start",
+          "description": "When the night starts on Friday and Saturday evening (empty: as in the week)."
+        },
+        "weekend_end": {
+          "name": "Weekend end",
+          "description": "When the night ends on Saturday and Sunday morning (empty: as in the week)."
         }
       }
     },
@@ -186,6 +194,10 @@
         "start": {
           "name": "Start",
           "description": "When the dimming starts."
+        },
+        "weekend_start": {
+          "name": "Weekend start",
+          "description": "When the dimming starts on Friday and Saturday evening (empty: as in the week)."
         }
       }
     },
@@ -250,6 +262,10 @@
         "auto_on_lights": {
           "name": "Motion switches on",
           "description": "The lights motion switches on. Empty: motion only keeps lights on."
+        },
+        "light_timeouts": {
+          "name": "Off time per lamp",
+          "description": "Lamps that go off sooner or later than the room: {light: minutes}. Empty: all follow the room."
         }
       }
     },
@@ -336,6 +352,48 @@
         "shown": {
           "name": "Shown",
           "description": "On to show it, off to hide it."
+        }
+      }
+    },
+    "set_evening": {
+      "name": "Set evening light",
+      "description": "From a time of day motion gives a dim colour in the room (red 1 % for the children), and the room can go dark at a set time. The weekend (Friday and Saturday evening) may have its own times.",
+      "fields": {
+        "area_id": {
+          "name": "Area",
+          "description": "The room."
+        },
+        "enabled": {
+          "name": "On",
+          "description": "Off stops the evening light in this room."
+        },
+        "start": {
+          "name": "From",
+          "description": "When the evening light starts."
+        },
+        "weekend_start": {
+          "name": "Weekend from",
+          "description": "Its start on Friday and Saturday (empty: as in the week)."
+        },
+        "colour": {
+          "name": "Colour",
+          "description": "amber, red or warm white."
+        },
+        "pct": {
+          "name": "Brightness",
+          "description": "How bright the evening light is."
+        },
+        "off": {
+          "name": "Dark at",
+          "description": "When every light in the room goes off (empty: never)."
+        },
+        "weekend_off": {
+          "name": "Weekend dark at",
+          "description": "The weekend's time (empty: as in the week)."
+        },
+        "reset": {
+          "name": "Reset",
+          "description": "Back to what was learned."
         }
       }
     }
