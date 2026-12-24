@@ -265,7 +265,7 @@
         },
         "light_timeouts": {
           "name": "Sluk-tid pr. lampe",
-          "description": "Lamper der slukker før eller senere end rummet: {lampe: minutter}. Tom: alle følger rummet."
+          "description": "Lamper der slukker før eller senere end rummet, som lampe: minutter. Tom: alle følger rummet."
         }
       }
     },

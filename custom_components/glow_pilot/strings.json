@@ -265,7 +265,7 @@
         },
         "light_timeouts": {
           "name": "Off time per lamp",
-          "description": "Lamps that go off sooner or later than the room: {light: minutes}. Empty: all follow the room."
+          "description": "Lamps that go off sooner or later than the room, as light: minutes. Empty: all follow the room."
         }
       }
     },
