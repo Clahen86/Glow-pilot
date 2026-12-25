@@ -104,6 +104,7 @@ def owner_automations(engine: Engine) -> dict[str, dict[str, Any]]:
         if alias in rows and rows[alias]["kinds"]:
             continue
         r = row(alias)
+        r["areas"] |= set(imp.not_covered_areas.get(alias, []))  # its lights' rooms: listed as "stays yours" there
         r["reason"] = next((key for text, key in _REASONS.items() if reason.startswith(text)), "other")
     return rows
 
@@ -117,7 +118,8 @@ def covered(engine: Engine, info: dict[str, Any], control: set[str]) -> dict[str
         if kind == "motion":
             out[kind] = bool(areas) and not info["no_area"] and areas <= control
         elif kind == "signals":
-            out[kind] = any(a in sig.lamps and (a in sig.enabled or a in control) for a in areas)
+            out[kind] = any((a in sig.lamps or a == sig.steady_area) and (a in sig.enabled or a in control)
+                            for a in areas)  # (the owner's own signal lamp, copied exactly, counts)
         elif kind == "buttons":
             out[kind] = any(a in btn.enabled or a in control for a in areas)
         elif kind == "tv":
@@ -149,13 +151,9 @@ def switch_over_list(engine: Engine, area_id: str) -> list[dict[str, str]]:
 
 
 async def async_switch_over(engine: Engine, area_id: str) -> list[str]:
-    """Control mode for the room, then switch off the owner's automations it now covers. Never deletes any."""
-    engine.area_or_raise(area_id)
-    targets = [x["entity_id"] for x in switch_over_list(engine, area_id)]
-    await engine.async_set_control(area_id, True)
-    if targets:
-        await engine.hass.services.async_call("automation", "turn_off", {"entity_id": targets}, blocking=True)
-    return targets
+    """Control mode for the room, then switch off the owner's automations it now covers. Never deletes any;
+    remembered, so they can be turned on again ("Tag tilbage") or deleted after 14 days on a tap."""
+    return await engine.takeover.async_take_over(area_id)
 
 
 def migration(engine: Engine) -> list[dict[str, Any]]:
@@ -175,7 +173,7 @@ def migration(engine: Engine) -> list[dict[str, Any]]:
             "kinds": [k for k in KINDS if k in info["kinds"]], "covered_by": by, "covered": _is_covered(by),
             "covered_after_switch": _is_covered(after),
             "learned": {a: info["learned"][a] for a in a_ids if a in info["learned"]},
-            "reason": info["reason"],
+            "reason": info["reason"], "gaps": engine.imported.gaps.get(alias, []),
         })
     out.sort(key=lambda r: ((r["areas"][0]["name"].casefold() if r["areas"] else "~"), r["alias"].casefold()))
     return out
@@ -296,7 +294,49 @@ def _room(engine: Engine, area: Area, language: str, ids: dict[str, str], migr: 
         "agreement": agreement(history),
         "switch_over": switch_over_list(engine, a_id),
         "migration_count": sum(1 for r in migr if any(x["area_id"] == a_id for x in r["areas"])),
+        # Taking over, deleting the old automations later, and Glow Pilot's own ways as suggestions
+        "takeover": engine.takeover.room_info(area),
+        # What was copied from the owner's automations, for the room page's plain sentences
+        "copy": _copy_info(engine, area),
+        "signal_info": _signal_info(engine, area),
+        # What can't be copied: stays the owner's own automation (with why)
+        "kept": [{"alias": r["alias"], "entity_id": r["entity_id"], "reason": r["reason"] or (
+            "kinds:" + ",".join(k for k, ok in r["covered_by"].items() if not ok) if r["kinds"] else "other")}
+                 for r in migr if any(x["area_id"] == a_id for x in r["areas"]) and not r["covered_after_switch"]]
+        # copied, but partly: what Glow Pilot doesn't do of it
+        + [{"alias": r["alias"], "entity_id": r["entity_id"], "reason": "partly", "gaps": r["gaps"]}
+           for r in migr if any(x["area_id"] == a_id for x in r["areas"]) and r["covered_after_switch"] and r.get("gaps")],
     }
+
+
+def _copy_info(engine: Engine, area: Area) -> dict[str, Any]:
+    """The owner's way as copied here: levels per lamp, quiet hours, off per sensor, sun, warning, manual hold."""
+    lr = engine.learned(area)
+    mine = lambda d: {k: v for k, v in d.items() if k in area.lights or k in engine.disc.groups}  # noqa: E731
+    return {
+        "smart": engine.smart(area), "copied": engine.copied(area),
+        "light_pct": mine(lr.light_pct), "light_night_pct": mine(lr.light_night_pct), "light_k": mine(lr.light_k),
+        "light_night_k": mine(lr.light_night_k), "light_colour": mine(lr.light_colour),
+        "template": sorted(mine(lr.pct_template)), "day_pct": lr.day_pct, "night_pct": lr.night_pct,
+        "no_on": [[circadian.hhmm(a), circadian.hhmm(b), k] for a, b, k in lr.no_on],
+        "sensor_off": dict(lr.sensor_off), "sun_below": lr.sun_below, "warn_s": engine.warn_seconds(area),
+        "manual_hold": engine.manual_hold_min(area), "manual_hold_learned": lr.manual_hold is not None,
+        "warn_learned": lr.warn_s is not None,
+    }
+
+
+def _signal_info(engine: Engine, area: Area) -> dict[str, Any]:
+    """What signals this room shows and from where (the owner's own lamp, machines by power, the price)."""
+    sig = engine.signals
+    a_id = area.area_id
+    out: dict[str, Any] = {"price": sig.price, "price_kind": sig.price_kind, "appliances": sorted(sig.appliances),
+                           "power_machines": sorted(sig.power_machines), "steady": None,
+                           "entry": engine.learned(area).entry_signal}
+    if sig.steady and sig.steady_area == a_id:
+        st = sig.steady
+        out["steady"] = {"lamp": st["lamp"], "people": st.get("people") or [], "price": st.get("price"),
+                         "machines": st.get("machines") or {}, "alias": st.get("alias")}
+    return out
 
 
 def payload(hass: HomeAssistant, engine: Engine, ids: dict[str, str]) -> dict[str, Any]:

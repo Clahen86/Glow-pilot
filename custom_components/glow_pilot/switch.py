@@ -63,7 +63,7 @@ class ControlSwitch(GlowAreaEntity, SwitchEntity):
 
 
 class SignalSwitch(GlowAreaEntity, SwitchEntity):
-    """On: the room's signal lamp shows price and finished machines even while the room is in shadow mode."""
+    """On: the room's signal lamp shows Glow Pilot's own price and machine signals (off: none, also in control)."""
 
     _attr_translation_key = "signals"
     _attr_icon = "mdi:lightbulb-alert"

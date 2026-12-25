@@ -303,6 +303,15 @@ set_room_values:
       example: '{"light.table_lamp": 0}'
       selector:
         object:
+    smart:
+      required: false
+      selector:
+        select:
+          multiple: true
+          options:
+            - follow_day
+            - daylight
+            - night_light
 reset_room_values:
   fields:
     area_id:

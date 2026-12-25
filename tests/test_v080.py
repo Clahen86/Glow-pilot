@@ -145,7 +145,7 @@ async def test_a_shelly_long_press_steps_once(hass, gp, freezer):
 # ---------- lamps on a smart plug ----------
 
 @pytest.mark.parametrize(("name", "lamp"), [
-    ("Holly LED", True), ("switch.holly_led", True), ("Julelys stue", True), ("Bordlampe", True),
+    ("Ida LED", True), ("switch.ida_led", True), ("Julelys stue", True), ("Bordlampe", True),
     ("LED strip køkken", True), ("Kaffemaskine", False), ("Vaskemaskine", False), ("Child lock", False),
     ("Status LED", False), ("Glow Pilot Stue", False), ("Ledning", False), ("Elysee", False),
 ])
@@ -159,20 +159,20 @@ async def test_a_lamp_on_a_plug_is_offered_and_taken(hass, tmp_path):
     from .common import CT, add, setup
 
     add(hass, "light.hall", "Hallway", **CT)
-    add(hass, "switch.holly_led", "Holly", "off")
+    add(hass, "switch.ida_led", "Ida", "off")
     add(hass, "switch.coffee", "Kitchen", "off")
     entry = await setup(hass, tmp_path)
     e = entry.runtime_data
     offers = e.plug_offers()
-    assert [o["entity_id"] for o in offers] == ["switch.holly_led"] and offers[0]["area"] == "Holly"
-    await hass.services.async_call("glow_pilot", "take_plug", {"entity_id": "switch.holly_led"}, blocking=True)
+    assert [o["entity_id"] for o in offers] == ["switch.ida_led"] and offers[0]["area"] == "Ida"
+    await hass.services.async_call("glow_pilot", "take_plug", {"entity_id": "switch.ida_led"}, blocking=True)
     await hass.async_block_till_done()
     light = next((x for x in er.async_get(hass).entities.values() if x.platform == "switch_as_x"), None)
     assert light and light.platform == "switch_as_x" and light.area_id  # in the switch's own room
     await e.async_refresh()
     assert e.plug_offers() == []
     assert any(light.entity_id in a.lights for a in e.light_areas.values())
-    assert er.async_get(hass).async_get("switch.holly_led").hidden_by  # still there for the owner's automations
+    assert er.async_get(hass).async_get("switch.ida_led").hidden_by  # still there for the owner's automations
 
 
 async def test_not_a_lamp_is_not_offered_again(hass, tmp_path):

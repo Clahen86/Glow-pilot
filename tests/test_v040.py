@@ -32,7 +32,7 @@ OWNER_AUTOMATION = [{
     "alias": "Vaskemaskine og Tørretumbler - Optimeret Fuld Automatisering",
     "triggers": [
         {"trigger": "numeric_state", "entity_id": "sensor.torretumbler_power", "below": 6, "id": "dryer_finished"},
-        {"trigger": "state", "entity_id": "sensor.vaskestatus_strategisk", "id": "price_change"},
+        {"trigger": "state", "entity_id": "sensor.vaskestatus", "id": "price_change"},
     ],
     "actions": [{"choose": [{"conditions": [{"condition": "trigger", "id": "price_change"}], "sequence": [
         {"action": "light.turn_on", "target": {"entity_id": LAMP}, "data": {"color_name": "blue"}}]}],

@@ -266,6 +266,10 @@
         "light_timeouts": {
           "name": "Off time per lamp",
           "description": "Lamps that go off sooner or later than the room, as light: minutes. Empty: all follow the room."
+        },
+        "smart": {
+          "name": "Glow Pilot's own ways",
+          "description": "Switched on in the room: follow_day (brightness and colour with the sun), daylight (lamps give only what daylight lacks), night_light. None: the way your automation had it."
         }
       }
     },

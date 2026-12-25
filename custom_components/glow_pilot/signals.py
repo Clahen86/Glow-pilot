@@ -1,7 +1,9 @@
 """Signal lights: one colour lamp per room shows the electricity price and when a machine is done.
 
 Sources are found by themselves: the Energy Pilot price level (cheap/mid/dear) and appliance status sensors
-(Appliance Watch and alike) that go to "finished". Signals only show while someone is in the room, never
+(Appliance Watch and alike) that go to "finished". Without them: the machines the owner's automations tell done by
+their power ("below 4 W for 5 minutes"), and any price sensor with the day's prices (Nord Pool, Strømligning,
+Energi Data Service, Tibber, ENTSO-e …), its level now read against today's prices in thirds. Signals only show while someone is in the room, never
 between 23 and 06 and never during Film (price: not during Night either). A room in shadow mode only logs what
 a signal would do, unless its signals switch is on.
 """
@@ -32,6 +34,40 @@ PRICE_SUFFIXES = ("_prisniveau", "_price_level")
 APPLIANCE_PLATFORMS = {"appliance_watch", "ha_washdata", "washdata"}
 DONE = {"finished", "done", "complete", "completed"}
 CHEAP, MID, DEAR = "cheap", "mid", "dear"
+
+PRICE_INTEGRATIONS = {"nordpool", "energidataservice", "stromligning", "tibber", "entsoe", "octopus_energy",
+                      "easee", "elprisen", "elering"}
+_PRICE_WORDS = ("pris", "price", "nordpool", "spot", "tibber", "energi_data", "stromligning", "entsoe", "tariff")
+_PRICE_LISTS = ("raw_today", "today", "prices", "prices_today", "today_prices", "data")
+
+
+def today_prices(attrs: dict[str, Any]) -> list[float]:
+    """The day's prices from a price sensor's attributes, whatever the integration calls them."""
+    for key in _PRICE_LISTS:
+        v = attrs.get(key)
+        if not isinstance(v, list) or len(v) < 12:
+            continue
+        out = []
+        for x in v:
+            if isinstance(x, (int, float)):
+                out.append(float(x))
+            elif isinstance(x, dict):
+                y = next((x[k] for k in ("value", "price", "total", "price_per_kwh") if isinstance(x.get(k), (int, float))), None)
+                if y is not None:
+                    out.append(float(y))
+        if len(out) >= 12:
+            return out
+    return []
+
+
+def level_of(now: float, day: list[float]) -> str | None:
+    """cheap / mid / dear: where the price now lies among today's (thirds)."""
+    if not day:
+        return None
+    ranked = sorted(day)
+    lo, hi = ranked[len(ranked) // 3], ranked[(2 * len(ranked)) // 3]
+    return CHEAP if now <= lo else DEAR if now >= hi else MID
+
 
 PRESENCE_MIN = 15  # a motion sensor that was on this recently still means someone is in the room
 WAIT_H = 2  # a finished machine waits this long for someone to come into a room
@@ -79,7 +115,15 @@ class Signals:
         self.manual: dict[str, str] = {}  # area -> lamp chosen with glow_pilot.set_signal_lamp (stored)
         self.enabled: set[str] = set()  # areas whose signals act even in shadow mode (stored)
         self.price: str | None = None
+        self.price_kind = "level"  # "level": a sensor that says cheap/mid/dear; "prices": its level worked out here
         self.appliances: dict[str, dict[str, Any]] = {}  # status sensor -> {"name", "colour"}
+        # power sensor -> {"name", "colour", "below", "for_min", "above"}: machines told done by their power
+        self.power_machines: dict[str, dict[str, Any]] = {}
+        self._power: dict[str, dict[str, Any]] = {}  # power sensor -> {"running": bool, "timer"}
+        # The owner's own signal lamp, learned from their automation (learn._lamp_signal): it replaces the pulses
+        self.steady: dict[str, Any] = {}
+        self.steady_area: str | None = None
+        self._steady_run: dict[str, dict[str, Any]] = {}  # machine word -> {"running", "timer"}
         self.tint: dict[str, dict[str, Any]] = {}  # area -> {"level", "lamp", "before", "acted"}
         self.dismissed: dict[str, str] = {}  # area -> price level the owner changed the lamp away from
         self.pulsing: dict[str, list[Callable[[], None]]] = {}
@@ -97,7 +141,8 @@ class Signals:
 
     def refresh(self) -> None:
         reg = er.async_get(self.hass)
-        self.price, self.appliances = None, {}
+        self.price, self.appliances, self.price_kind = None, {}, "level"
+        price_any: list[tuple[int, str]] = []
         for entry in reg.entities.values():
             if entry.disabled_by or entry.domain != "sensor":
                 continue
@@ -107,6 +152,9 @@ class Signals:
                 self.price = self.price or eid
                 continue
             state = self.hass.states.get(eid)
+            if state and (entry.platform in PRICE_INTEGRATIONS or any(w in eid for w in _PRICE_WORDS)) \
+                    and (n := len(today_prices(dict(state.attributes)))):
+                price_any.append((-(n + (100 if entry.platform in PRICE_INTEGRATIONS else 0)), eid))
             options = (state.attributes.get("options") if state else None) or (entry.capabilities or {}).get("options")
             done_option = isinstance(options, list) and bool(DONE & set(options))
             if (entry.platform in APPLIANCE_PLATFORMS and eid.endswith("_status")) or (
@@ -115,6 +163,26 @@ class Signals:
                 name = attrs.get("name") or entry.name or str(attrs.get("friendly_name") or "").removesuffix(
                     " Status") or eid.split(".", 1)[1].removesuffix("_status")
                 self.appliances[eid] = {"name": name, "colour": machine_colour(name, attrs.get("kind"))}
+        # The owner's own price status (sensor.vaskestatus: Billig / Dyr) is never Glow Pilot's price:
+        # what their automation did with it is copied on their own lamp only (steady, below), nowhere else.
+        if price_any:
+            price_any = [x for x in price_any if x[1] != (getattr(self.e.extra, "price_map", None) or {}).get("entity")]
+        if not self.price and price_any:
+            self.price, self.price_kind = min(price_any)[1], "prices"  # no Energy Pilot: any price sensor
+        # No Appliance Watch: the machines the owner's automations tell done by their power
+        self.power_machines = {}
+        if not self.appliances:
+            for eid, m in (self.e.extra.machines or {}).items():
+                st = self.hass.states.get(eid)
+                name = str((st.attributes.get("friendly_name") if st else None) or eid.split(".", 1)[1])
+                for suffix in (" Power", " power", " effekt", " Effekt"):
+                    name = name.removesuffix(suffix)
+                self.power_machines[eid] = {**m, "name": name, "colour": machine_colour(eid + " " + name)}
+        ls = getattr(self.e.extra, "lamp_signal", None) or {}
+        self.steady_area = next((a.area_id for a in self.e.light_areas.values() if ls.get("lamp") in a.lights), None)
+        self.steady = ls if self.steady_area else {}
+        if self.steady:
+            self.power_machines = {}  # the owner's lamp tells the machines: no pulses beside it
         names = {light: str(st.attributes.get("friendly_name", "")) for a in self.e.light_areas.values()
                  for light in a.lights if (st := self.hass.states.get(light))}
         grouped = {m for members in self.e.disc.groups.values() for m in members}
@@ -125,18 +193,238 @@ class Signals:
                 self.lamps[area.area_id] = manual
             elif lamp := pick_lamp(area, names, grouped):
                 self.lamps[area.area_id] = lamp
+        if self.steady_area:
+            self.lamps.pop(self.steady_area, None)  # its price colours too are the owner's own (below)
+
+    def steady_entities(self) -> set[str]:
+        st = self.steady
+        if not st:
+            return set()
+        out = {m["power"] for m in st["machines"].values()} | {m["door"] for m in st["machines"].values() if m.get("door")}
+        if st.get("price"):
+            out.add(st["price"]["entity"])
+        return out
 
     def entities(self) -> list[str]:
-        return [*([self.price] if self.price else []), *self.appliances]
+        return [*([self.price] if self.price else []), *self.appliances, *self.power_machines, *self.steady_entities()]
 
     def sources(self) -> dict[str, Any]:
-        return {"price_level": self.price, "appliances": sorted(self.appliances),
-                "pending": [ev["name"] for ev in self.pending]}
+        return {"price_level": self.price, "price_kind": self.price_kind, "appliances": sorted(self.appliances),
+                "power_machines": sorted(self.power_machines), "pending": [ev["name"] for ev in self.pending]}
+
+    # ---------- the owner's own signal lamp (copied exactly: steady colours, the door, the price) ----------
+
+    def _people_home(self) -> bool:
+        people = self.steady.get("people") or []
+        return not people or any((st := self.hass.states.get(p)) and st.state == "home" for p in people)
+
+    def _steady_set(self, why: str, hs: list[float] | None, pct: int | None, trigger: str) -> None:
+        area = self.e.light_areas.get(self.steady_area or "")
+        lamp = self.steady["lamp"]
+        if not area:
+            return
+        acted = self.acts_owner(area.area_id)
+        if hs is None:
+            self._log(area, trigger, [lamp], f"{why}: off", acted, signal="steady")
+            if acted:
+                self.e._send("turn_off", {"entity_id": [lamp]}, [lamp], STATE_OFF)
+            return
+        self._log(area, trigger, [lamp], f"{why}: colour {round(hs[0])}°, {pct} %", acted, signal="steady")
+        if acted:
+            data: dict[str, Any] = {"entity_id": [lamp], "hs_color": hs}
+            if pct:
+                data["brightness_pct"] = int(pct)
+            self.e._send("turn_on", data, [lamp], STATE_ON)
+
+    def _price_ok(self, p: dict[str, Any]) -> bool:
+        """The price branch's own conditions: the machines idle, someone in the room, TV on or the sun down."""
+        # (the automation's own "running" flags are its plumbing - paused with it: Glow Pilot tracks running itself)
+        if any(r.get("running") for r in self._steady_run.values()):
+            return False
+        for sensor, below in (p.get("power_below") or {}).items():
+            try:
+                if float(self.hass.states.get(sensor).state) >= below:  # type: ignore[union-attr]
+                    return False
+            except (AttributeError, ValueError):
+                pass
+        td = p.get("tv_or_dark") or {}
+        if td.get("tv") or td.get("dark"):
+            tv = any((st := self.hass.states.get(x)) and st.state in ("on", "playing") for x in td.get("tv", []))
+            sun = self.hass.states.get("sun.sun")
+            if not (tv or (td.get("dark") and sun is not None and sun.state == "below_horizon")):
+                return False
+        return all((st := self.hass.states.get(x)) and st.state == STATE_ON for x in p.get("presence", []))
+
+    @callback
+    def steady_changed(self, eid: str, old: State | None, new: State | None) -> None:
+        st = self.steady
+        if not st or not new or new.state in _BAD or not self._people_home():
+            return
+        p = st.get("price")
+        if p and eid == p["entity"]:
+            # only a real change: a state restored at start-up (none / unavailable before) shows nothing by itself
+            if not old or old.state in _BAD or old.state == new.state:
+                return
+            if not self._price_ok(p):
+                return
+            lv = (p.get("levels") or {}).get(new.state)
+            if lv:
+                self._steady_set(f"price {new.state}", lv.get("hs"), lv.get("pct"), eid)
+            elif p.get("default_off"):
+                self._steady_set(f"price {new.state}", None, None, eid)
+            return
+        for word, m in st["machines"].items():
+            run = self._steady_run.setdefault(word, {"running": False, "timer": None})
+            if eid == m.get("door") and old and old.state == STATE_ON and new.state == STATE_OFF:
+                if run["timer"]:
+                    run["timer"]()
+                run.update(running=False, timer=None)
+                self._steady_set(f"{word} opened", None, None, eid)  # emptied: the lamp off
+            elif eid == m["power"]:
+                try:
+                    w = float(new.state)
+                except ValueError:
+                    return
+                if w > m.get("above", m["below"] * 2 + 5):
+                    if run["timer"]:
+                        run["timer"]()
+                        run["timer"] = None
+                    if not run["running"]:
+                        run["running"] = True
+                        if m.get("start_hs"):
+                            self._steady_set(f"{word} started", m["start_hs"], m.get("start_pct"), eid)
+                elif w < m["below"] and run["running"] and not run["timer"]:
+                    run["timer"] = async_call_later(self.hass, float(m.get("for_min") or 3) * 60,
+                                                    callback(lambda _now, wd=word, mm=m: self._steady_done(wd, mm)))
+                elif w >= m["below"] and run["timer"]:
+                    run["timer"]()
+                    run["timer"] = None
+
+    @callback
+    def _steady_done(self, word: str, m: dict[str, Any]) -> None:
+        run = self._steady_run.get(word) or {}
+        run["timer"] = None
+        if not run.get("running") or not self._people_home():
+            return
+        # it ran: the colour stays until the door opens (steady_changed)
+        self._steady_set(f"{word} finished", m["done_hs"], m.get("done_pct"), m["power"])
+
+    # ---------- the entry signal (the laundry: a colour for a few seconds when a machine is ready) ----------
+
+    def _machine_ready(self, sig: dict[str, Any]) -> bool | None:
+        """A machine ready as the owner's automation tells it (power below its level, its flag off); None: none
+        of its sensors here - then a machine Appliance Watch says is finished."""
+        seen = False
+        for r in sig.get("ready", []):
+            st = self.hass.states.get(r["power"])
+            if st is None or st.state in _BAD:
+                continue
+            seen = True
+            try:
+                low = float(st.state) < float(r["below"])
+            except ValueError:
+                continue
+            word = next((w for w, m in (self.steady.get("machines") or {}).items() if m.get("power") == r["power"]), None)
+            if word is not None:
+                # the flag is the signal automation's own plumbing: Glow Pilot's own "running" stands for it
+                idle = not (self._steady_run.get(word) or {}).get("running")
+            else:
+                flag = self.hass.states.get(r["flag"]) if r.get("flag") else None
+                idle = flag is None or flag.state == STATE_OFF
+            if low and idle:
+                return True
+        if seen:
+            return False
+        if self.appliances:
+            return any((st := self.hass.states.get(e)) and st.state in DONE for e in self.appliances)
+        return None
+
+    def _entry_colour(self, sig: dict[str, Any]) -> list[float]:
+        st = self.hass.states.get(sig["status"]) if sig.get("status") else None
+        if st is not None and st.state in (sig.get("states") or {}):
+            return list(sig["states"][st.state])
+        if st is None:  # the status sensor isn't here: any price level (Energy Pilot or a price sensor)
+            level = self._price_level()
+            if level == CHEAP:
+                return [120.0, 100.0]
+            if level == DEAR:
+                return [0.0, 100.0]
+        return list(sig.get("default") or [60.0, 100.0])
+
+    @callback
+    def entry(self, area: Area, sig: dict[str, Any], normal: dict[str, dict[str, Any]], control: bool) -> None:
+        """Someone came in and a machine is ready: the price colour for a few seconds, then the normal light."""
+        if not self._machine_ready(sig):
+            return
+        lights = [x for x in sig.get("lights", []) if x in area.lights]
+        if not lights:
+            return
+        hs = self._entry_colour(sig)
+        secs = float(sig.get("seconds") or 5)
+        self._log(area, "entry", lights, f"machine ready: colour {round(hs[0])}° for {secs:g} s, then the normal light",
+                  control, signal="entry")
+        if not control:
+            return
+        self.e._send("turn_on", {"entity_id": lights, "hs_color": hs, "brightness_pct": int(sig.get("pct") or 100)},
+                     lights, STATE_ON)
+
+        @callback
+        def back(_now: datetime) -> None:
+            for x in lights:
+                st = self.hass.states.get(x)
+                if st and st.state == STATE_ON and not self.e._held(self.e.lights[x]):
+                    self.e._send("turn_on", {"entity_id": [x], **(normal.get(x) or {})}, [x], STATE_ON)
+
+        async_call_later(self.hass, secs, back)
+
+    @callback
+    def power_changed(self, eid: str, new: State | None) -> None:
+        """A machine told done by its power: running above its start level, done after `for_min` below its
+        done level - as the owner's automation saw it."""
+        m = self.power_machines.get(eid)
+        if not m or not new or new.state in _BAD:
+            return
+        try:
+            w = float(new.state)
+        except ValueError:
+            return
+        st = self._power.setdefault(eid, {"running": False, "timer": None})
+        start = m.get("above", m["below"] * 2 + 5)
+        if w >= start:
+            st["running"] = True
+            if st["timer"]:
+                st["timer"]()
+                st["timer"] = None
+            return
+        if w < m["below"] and st["running"] and not st["timer"]:
+            st["timer"] = async_call_later(self.hass, float(m.get("for_min") or 3) * 60,
+                                           callback(lambda _now, e=eid: self._power_done(e)))
+        elif w >= m["below"] and st["timer"]:
+            st["timer"]()
+            st["timer"] = None
+
+    @callback
+    def _power_done(self, eid: str) -> None:
+        st = self._power.get(eid)
+        m = self.power_machines.get(eid)
+        if not st or not m:
+            return
+        st["running"], st["timer"] = False, None
+        event = {"entity": eid, "name": m["name"], "colour": m["colour"],
+                 "until": dt_util.utcnow() + timedelta(hours=WAIT_H)}
+        if not self._deliver(event):
+            self.pending.append(event)
+            self.e._notify()
 
     # ---------- the owner's choices ----------
 
     def acts(self, area_id: str) -> bool:
-        """Signals change the lamp in control mode, and in shadow mode when the room's signals switch is on."""
+        """Glow Pilot's own signals (price colour, machine pulses) only where the room's signals switch is on:
+        control mode alone does not bring them, since the owner's house never had them there."""
+        return area_id in self.enabled
+
+    def acts_owner(self, area_id: str) -> bool:
+        """The owner's own signal lamp, copied from their automation: in control mode, or with the switch on."""
         return area_id in self.enabled or self.e.is_control(area_id)
 
     async def async_set_enabled(self, area_id: str, on: bool) -> None:
@@ -185,7 +473,16 @@ class Signals:
 
     def _price_level(self) -> str | None:
         st = self.hass.states.get(self.price) if self.price else None
-        return st.state if st and st.state in (CHEAP, MID, DEAR) else None
+        if not st:
+            return None
+        if self.price_kind == "map":
+            return ((getattr(self.e.extra, "price_map", None) or {}).get("states") or {}).get(st.state, MID)
+        if self.price_kind == "prices":
+            try:
+                return level_of(float(st.state), today_prices(dict(st.attributes)))
+            except ValueError:
+                return None
+        return st.state if st.state in (CHEAP, MID, DEAR) else None
 
     def _price_block(self, area: Area) -> str | None:
         """Why the price may not show in this room right now (None: it may)."""
@@ -285,6 +582,8 @@ class Signals:
 
     @callback
     def appliance_changed(self, eid: str, old: State | None, new: State | None) -> None:
+        if self.steady:
+            return  # the owner's own signal lamp tells the machines (steady_changed)
         if not new or new.state not in DONE or not old or old.state in DONE or old.state in _BAD:
             return
         info = self.appliances.get(eid)
@@ -387,6 +686,11 @@ class Signals:
     def stop(self) -> None:
         for area_id in list(self.pulsing):
             self.forget(area_id)
+        for st in [*self._power.values(), *self._steady_run.values()]:
+            if st.get("timer"):
+                st["timer"]()
+        self._power.clear()
+        self._steady_run.clear()
 
     def _log(self, area: Area, trigger: str, targets: list[str], reason: str, acted: bool, **extra: Any) -> None:
         if not acted:

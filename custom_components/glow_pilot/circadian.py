@@ -27,7 +27,7 @@ class Target:
     """What a room should look like right now."""
 
     brightness_pct: int
-    kelvin: int
+    kelvin: int | None  # None: the lamp keeps its own colour (the owner's automation set none)
     phase: str  # day, evening, night (or morning: before noon while the sun is still down)
     basis: str = "sun"  # where the brightness came from: sun, lux, learned or night
     hs: tuple[float, float] | None = None  # a colour for lights that can show one (the night light)
@@ -230,10 +230,13 @@ def payload(t: Target, attrs: dict[str, Any]) -> dict[str, Any]:
         data["brightness_pct"] = t.brightness_pct
     lo = attrs.get("min_color_temp_kelvin") or 2000
     hi = attrs.get("max_color_temp_kelvin") or 6500
-    kelvin = min(max(t.kelvin, lo), hi)
     if t.hs is not None and "color" in caps:
         data["hs_color"] = t.hs
-    elif "color_temp" in caps:
+        return data
+    if t.kelvin is None:
+        return data
+    kelvin = min(max(t.kelvin, lo), hi)
+    if "color_temp" in caps:
         data["color_temp_kelvin"] = kelvin
     elif "color" in caps:
         h, s = color_util.color_temperature_to_hs(t.kelvin)

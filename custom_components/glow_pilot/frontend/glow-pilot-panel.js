@@ -41,7 +41,7 @@ const TEXT = {
     lampTimes: "Off time per lamp", lampTimesHint: "Lamps that go off sooner or later than the room.", asRoom: "as the room",
     controlRow: "Glow Pilot runs the lights", controlHint: "Off: shadow mode – it only watches and logs what it would do.",
     buttonsRow: "Buttons and remotes", buttonsHint: "Work through Glow Pilot, also in shadow mode.",
-    signalsRow: "Signal lamp", signalsHint: "Shows the electricity price and finished machines, also in shadow mode.",
+    signalsRow: "Signal lamp", signalsHint: "Glow Pilot's own signals: the electricity price and finished machines on this lamp. Off: none here, also when Glow Pilot runs the room.",
     moodsRow: "Moods in this room", moodsHint: "Glow Pilot picks the ones that fit the room – Film where there's a TV, Christmas in December. Tap one to show or hide it.",
     moodNames: { auto: "Automatic", bright: "Bright", cosy: "Cosy", dinner: "Dinner", film: "Film", night: "Night", christmas: "Christmas" },
     roomType: "Room type", auto: (t) => (t ? `Automatic (${t})` : "Automatic"), night: "Night", nightHint: (s) => `Now: ${s}`,
@@ -68,6 +68,51 @@ const TEXT = {
     backToLearned: (t) => `Back to ${t}`, tv: "TV evening", tvHint: "TV on in the evening: Film, back 2 min after it goes off.",
     days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], noRoutine: "Nothing learned for this room.",
     migrIntro: "Your own light automations and what Glow Pilot learned from them. When a room is covered, switch it over: Glow Pilot takes the room and your covered automations are switched off – never deleted, you can switch them on again any time.",
+    rp: {
+      s: { status: "Status", lamps: "Lamps", motion: "Motion", levels: "Brightness and colour", times: "Times", buttons: "Buttons", signals: "Signals", moods: "Moods", suggest: "Suggestions" },
+      change: "Change", done: "Done", learned: "from your automation", own: "chosen by you",
+      ctl: "Glow Pilot runs the lights here.", shadow: "Glow Pilot only watches here – your automations run the lights.",
+      nLamps: (n) => `${n} lamp${n === 1 ? "" : "s"}`, autoOn: (l) => `motion turns on ${l}`, noAuto: "motion turns nothing on",
+      lampOff: (l, m) => `${l} off after ${m}`,
+      offAfter: (m) => `Lights go off ${m} after the last motion`, offAny: (x) => `Lights go off ${x}`, offNow: "Lights go off as soon as motion stops", offOn: (m, s) => `${m} after ${s}`, or: " or ",
+      luxBelow: (l) => `only when darker than ${l} lx`, sunBelow: (d) => `only when the sun is below ${d}°`,
+      warn: (p, s) => `dims to ${p} % for ${s} s before off`, humid: (h) => `stays on above ${h} % humidity`, hold: (m) => `a light set by hand is left alone for ${m}`,
+      sensors: (l) => `Sensors: ${l}`,
+      asAuto: (l) => `As your automation: ${l}`, tpl: "by your template", dayOwn: (p) => `day ${p} %`, nightAt: (p) => `night ${p} %`, ownColour: "own colour",
+      followDay: (mx, mn, n) => `Follows the day: up to ${mx} %, at least ${mn}${mn === "–" ? "" : " %"}, night ${n} %`,
+      daylightOn: "uses daylight", nightLightOn: "night light at night",
+      nightWin: (a, b) => `Night ${a}–${b}`, notOn: (a, b, k) => `never on ${a}–${b}${k ? ` (${k})` : ""}`, kind: { week: "weekdays", weekend: "weekend" },
+      tvOn: "TV evening dims the lights", bed: (a, b) => `good night from ${a}${b ? `, dark ${b}` : ""}`, eve: (a, c) => `evening light from ${a} (${c})`, wake: (a) => `wake-up ${a}`,
+      noButtons: "No buttons in this room yet.",
+      steadyMachines: (l) => `${l} shows the machines like your automation: red while running, a steady colour when done until the door opens`,
+      steadyPrice: (l) => `price colours ${l}`, nButtons: (n) => `${n} buttons`, peopleHome: "only when someone is home",
+      pulse: (l, n) => `${l} pulses when ${n} machine${n === 1 ? "" : "s"} finish`, priceTint: "tinted by the power price",
+      entry: (sec) => `colour signal for ${sec} s when you come in`,
+      sources: (p, m) => `Price: ${p} · Machines: ${m}`,
+      moods: (l) => `Shown: ${l}`, nSug: (n) => (n ? `${n} idea${n === 1 ? "" : "s"} for this room` : "Nothing to suggest right now"),
+    },
+    tk: {
+      title: "Taking over", ready: "Ready to take over", notReady: "Not ready yet", readyHint: (p, n) => `Glow Pilot did what your automations did ${p} % of ${n} times (lights already on don't count).`,
+      notReadyHint: (n) => `${n} comparisons so far – 10 are needed, and 90 % agreement.`, takeOver: "Take over",
+      paused: "Paused automations", pausedHint: "Turned off when Glow Pilot took the room over – not deleted.", takeBack: "Take back",
+      takeBackQ: (r) => `Give ${r} back to your automations?`, takeBackBody: "The room goes back to shadow and the paused automations are turned on again.",
+      deleteQ: "Delete the old automations?", deleteHint: (d) => `The room has run on Glow Pilot for ${d} days. These automations are paused:`,
+      del: "Delete", wait: "Wait", inYaml: (f) => `In a YAML file – remove it yourself${f ? ` (${f})` : ""}`,
+      deleted: "Deleted", restore: "Restore", deletedHint: "Kept in Glow Pilot – one tap puts it back.",
+      kept: "Stays your own automation", keptHint: "Glow Pilot can't copy these – they keep running.",
+      sug: "Suggestions", sugHint: "Glow Pilot's own ways – one tap each, one tap back.", on: "Switch on", no: "No thanks", undo: "Undo",
+      s: { follow_day: ["Follow the day", "Brighter by day, warmer and lower in the evening."],
+           daylight: ["Use daylight", "The lamps give only what the daylight lacks – less on bright days."],
+           night_light: ["Night light", "Warm and low at night instead of your automation's level."] },
+      level: (ph, v, n, dir) => `You turned the light ${dir === "up" ? "up" : "down"} by hand ${n} times ${ph === "day" ? "by day" : "at night"} – set it to ${v} %?`,
+      undoOf: { follow_day: "Follow the day is on", daylight: "Use daylight is on", night_light: "Night light is on", level_day: "Own day level", level_night: "Own night level" },
+      copy: "Your automation's way", copyHint: "Levels, colours and times as your own automations had them.",
+      reasonKinds: "Not covered: ",
+      partly: "Copied partly – Glow Pilot doesn't: ",
+      gap: { switch: (x) => `switch ${x} (take it as a lamp under Rooms)`, service: (x) => `also does something else: ${x}`,
+             template: "calls an action from a template", steady_until_door: "keep the colour until the door opens – it pulses 3 times",
+             price_switches_on: "switch the lamp on for the price – it only tints a lamp that is on" },
+    },
     switchOver: "Switch the room over", switchOverQ: (r) => `Switch ${r} over?`,
     switchOverBody: (r) => `Glow Pilot will run the lights in ${r}. These automations of yours are switched off (not deleted):`,
     switchOverNone: "None of your automations needs switching off.", yesSwitch: "Switch over",
@@ -107,7 +152,7 @@ const TEXT = {
     bAuto: (x) => `Automatic (${x})`, bPressed: "Just pressed",
     bShadow: "Only logged for now – switch Buttons on in the room, or let Glow Pilot run it.",
     bOwner: (a) => `Your automation "${a}" still handles this button. Switch it off under Switch-over first.`,
-    bA: { auto: "Automatic", toggle: "On/off", on: "On", off: "Off", moods: "Next mood", all_off: "Whole house off",
+    bA: { auto: "Automatic", toggle: "On/off", on: "On", off: "Off", moods: "Next mood", all_off: "Whole house off", colour: "Colour",
       nothing: "Nothing", up: "Brighter", down: "Dimmer", kelvin: "Warmer/colder", brightness: "Brightness", mood: "Mood" },
   },
   da: {
@@ -125,7 +170,7 @@ const TEXT = {
     lampTimes: "Sluk-tid pr. lampe", lampTimesHint: "Lamper der slukker før eller senere end rummet.", asRoom: "som rummet", useHouse: "Brug husets", from: "Fra", to: "Til",
     controlRow: "Glow Pilot styrer lyset", controlHint: "Fra: skyggetilstand – den kigger kun med og logger, hvad den ville gøre.",
     buttonsRow: "Knapper og fjernbetjeninger", buttonsHint: "Virker gennem Glow Pilot, også i skyggetilstand.",
-    signalsRow: "Signallampe", signalsHint: "Viser elprisen og færdige maskiner, også i skyggetilstand.",
+    signalsRow: "Signallampe", signalsHint: "Glow Pilots egne signaler: elprisen og færdige maskiner på denne lampe. Fra: ingen her, heller ikke når Glow Pilot styrer rummet.",
     moodsRow: "Stemninger i rummet", moodsHint: "Glow Pilot vælger dem, der passer til rummet – Film hvor der er et TV, Jul i december. Tryk for at vise eller skjule en.",
     moodNames: { auto: "Automatisk", bright: "Klar", cosy: "Hygge", dinner: "Middag", film: "Film", night: "Nat", christmas: "Jul" },
     roomType: "Rumtype", auto: (t) => (t ? `Automatisk (${t})` : "Automatisk"), night: "Nat", nightHint: (s) => `Nu: ${s}`,
@@ -152,6 +197,51 @@ const TEXT = {
     backToLearned: (t) => `Tilbage til ${t}`, tv: "TV-aften", tvHint: "TV tænder om aftenen: Film, tilbage 2 min efter det slukker.",
     days: ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"], noRoutine: "Intet lært for dette rum.",
     migrIntro: "Dine egne lys-automationer og hvad Glow Pilot har lært af dem. Når et rum er dækket, så skift det over: Glow Pilot overtager rummet, og dine dækkede automationer slås fra – aldrig slettet, du kan altid slå dem til igen.",
+    rp: {
+      s: { status: "Status", lamps: "Lamper", motion: "Bevægelse", levels: "Lysstyrke og farve", times: "Tider", buttons: "Knapper", signals: "Signaler", moods: "Stemninger", suggest: "Forslag" },
+      change: "Ændr", done: "Færdig", learned: "fra din automation", own: "valgt af dig",
+      ctl: "Glow Pilot styrer lyset her.", shadow: "Glow Pilot kigger kun med her – dine automationer styrer lyset.",
+      nLamps: (n) => `${n} ${n === 1 ? "lampe" : "lamper"}`, autoOn: (l) => `bevægelse tænder ${l}`, noAuto: "bevægelse tænder intet",
+      lampOff: (l, m) => `${l} slukker efter ${m}`,
+      offAfter: (m) => `Lyset slukker ${m} efter sidste bevægelse`, offAny: (x) => `Lyset slukker ${x}`, offNow: "Lyset slukker, så snart bevægelsen stopper", offOn: (m, s) => `${m} på ${s}`, or: " eller ",
+      luxBelow: (l) => `kun når der er mørkere end ${l} lx`, sunBelow: (d) => `kun når solen står under ${String(d).replace(".", ",")}°`,
+      warn: (p, s) => `dæmper til ${p} % i ${String(s).replace(".", ",")} s før sluk`, humid: (h) => `bliver tændt over ${h} % fugt`, hold: (m) => `lys sat i hånden får lov at være i ${m}`,
+      sensors: (l) => `Følere: ${l}`,
+      asAuto: (l) => `Som din automation: ${l}`, tpl: "efter din skabelon", dayOwn: (p) => `dag ${p} %`, nightAt: (p) => `nat ${p} %`, ownColour: "egen farve",
+      followDay: (mx, mn, n) => `Følger døgnet: op til ${mx} %, mindst ${mn}${mn === "–" ? "" : " %"}, nat ${n} %`,
+      daylightOn: "bruger dagslyset", nightLightOn: "natlys om natten",
+      nightWin: (a, b) => `Nat ${a}–${b}`, notOn: (a, b, k) => `tænder aldrig ${a}–${b}${k ? ` (${k})` : ""}`, kind: { week: "hverdage", weekend: "weekend" },
+      tvOn: "TV-aften dæmper lyset", bed: (a, b) => `godnat fra ${a}${b ? `, mørkt ${b}` : ""}`, eve: (a, c) => `aftenlys fra ${a} (${c})`, wake: (a) => `vågn op ${a}`,
+      noButtons: "Ingen knapper i rummet endnu.",
+      steadyMachines: (l) => `${l} viser maskinerne som din automation: rød mens de kører, fast farve når de er færdige, til døren åbnes`,
+      steadyPrice: (l) => `prisfarver ${l}`, nButtons: (n) => `${n} knapper`, peopleHome: "kun når nogen er hjemme",
+      pulse: (l, n) => `${l} blinker når ${n} ${n === 1 ? "maskine" : "maskiner"} er færdige`, priceTint: "farvet efter strømprisen",
+      entry: (sec) => `farvesignal i ${String(sec).replace(".", ",")} s når du kommer ind`,
+      sources: (p, m) => `Pris: ${p} · Maskiner: ${m}`,
+      moods: (l) => `Vises: ${l}`, nSug: (n) => (n ? `${n} ${n === 1 ? "idé" : "idéer"} til rummet` : "Intet at foreslå lige nu"),
+    },
+    tk: {
+      title: "Overtagelse", ready: "Klar til at overtage", notReady: "Ikke klar endnu", readyHint: (p, n) => `Glow Pilot gjorde det samme som dine automationer ${p} % af ${n} gange (lys der allerede var tændt tæller ikke).`,
+      notReadyHint: (n) => `${n} sammenligninger indtil nu – der skal 10 til, og 90 % enighed.`, takeOver: "Overtag",
+      paused: "Pausede automationer", pausedHint: "Slået fra da Glow Pilot overtog rummet – ikke slettet.", takeBack: "Tag tilbage",
+      takeBackQ: (r) => `Giv ${r} tilbage til dine automationer?`, takeBackBody: "Rummet går tilbage til skygge, og de pausede automationer slås til igen.",
+      deleteQ: "Slet de gamle automationer?", deleteHint: (d) => `Rummet har kørt på Glow Pilot i ${d} dage. Disse automationer er pauset:`,
+      del: "Slet", wait: "Vent", inYaml: (f) => `Ligger i en YAML-fil – fjern dem selv${f ? ` (${f})` : ""}`,
+      deleted: "Slettet", restore: "Gendan", deletedHint: "Gemt i Glow Pilot – ét tryk sætter den tilbage.",
+      kept: "Beholdes som din automation", keptHint: "Glow Pilot kan ikke kopiere disse – de kører videre.",
+      sug: "Forslag", sugHint: "Glow Pilots egne måder – ét tryk for at slå til, ét tryk tilbage.", on: "Slå til", no: "Nej tak", undo: "Fortryd",
+      s: { follow_day: ["Følg døgnet", "Lysere om dagen, varmere og lavere om aftenen."],
+           daylight: ["Brug dagslyset", "Lamperne giver kun det, dagslyset mangler – mindre på lyse dage."],
+           night_light: ["Natlys", "Varmt og svagt om natten i stedet for din automations niveau."] },
+      level: (ph, v, n, dir) => `Du har skruet ${dir === "up" ? "op" : "ned"} med hånden ${n} gange ${ph === "day" ? "om dagen" : "om natten"} – skal lyset være ${v} %?`,
+      undoOf: { follow_day: "Følg døgnet er slået til", daylight: "Brug dagslyset er slået til", night_light: "Natlys er slået til", level_day: "Eget dagniveau", level_night: "Eget natniveau" },
+      copy: "Som din automation", copyHint: "Niveauer, farver og tider som dine egne automationer havde dem.",
+      reasonKinds: "Ikke dækket: ",
+      partly: "Kopieret delvist – Glow Pilot gør ikke: ",
+      gap: { switch: (x) => `kontakten ${x} (tag den med som lampe under Rum)`, service: (x) => `noget andet end lys: ${x}`,
+             template: "en handling fra en skabelon", steady_until_door: "farven står til lågen åbnes – den blinker 3 gange",
+             price_switches_on: "tænder lampen for prisen – den farver kun en tændt lampe" },
+    },
     switchOver: "Skift rummet over", switchOverQ: (r) => `Skift ${r} over?`,
     switchOverBody: (r) => `Glow Pilot styrer lyset i ${r}. Disse automationer slås fra (de slettes ikke):`,
     switchOverNone: "Ingen af dine automationer skal slås fra.", yesSwitch: "Skift over",
@@ -191,7 +281,7 @@ const TEXT = {
     bAuto: (x) => `Automatisk (${x})`, bPressed: "Trykket lige nu",
     bShadow: "Logges kun indtil videre – slå Knapper til i rummet, eller lad Glow Pilot styre det.",
     bOwner: (a) => `Din automation "${a}" styrer stadig knappen. Slå den fra under Overgang først.`,
-    bA: { auto: "Automatisk", toggle: "Tænd/sluk", on: "Tænd", off: "Sluk", moods: "Næste stemning", all_off: "Sluk hele huset",
+    bA: { auto: "Automatisk", toggle: "Tænd/sluk", on: "Tænd", off: "Sluk", moods: "Næste stemning", all_off: "Sluk hele huset", colour: "Farve",
       nothing: "Ingenting", up: "Lysere", down: "Mørkere", kelvin: "Varmere/koldere", brightness: "Lysstyrke", mood: "Stemning" },
   },
 };
@@ -553,6 +643,24 @@ const STYLE = `
   .x { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .08); cursor: pointer;
     display: grid; place-items: center; --mdc-icon-size: 22px; margin-left: auto; }
   .card2 { border-radius: 18px; padding: 4px 14px; background: rgba(255, 255, 255, .035); border: 1px solid var(--gp-line); margin-top: 12px; }
+  .rsec { padding: 10px 14px 12px; }
+  .rsh { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+  .rsh .si { flex: none; }
+  .rst { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .rtt { font-weight: 600; }
+  .src { font-size: 11px; opacity: .55; white-space: nowrap; }
+  .src.own { color: var(--gp-amber); opacity: .8; }
+  .rss { font-size: 13px; line-height: 1.45; opacity: .78; margin: 4px 0 0 0; overflow-wrap: anywhere; }
+  .rsb { margin-top: 8px; border-top: 1px solid var(--gp-line); }
+  .rsb .light { flex-wrap: wrap; }
+  .rsb .light .ln { flex-basis: 120px; }
+  .rsb .card2 { margin-top: 0; border: 0; background: none; padding: 0; }
+  .rsh .btn.sm { flex: none; }
+  .card2 .warnbox { border-left: 3px solid #f59e0b; padding-left: 8px; }
+  .card2 .sug { margin: 8px 0; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .04); }
+  .card2 .sug .sugb { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .card2.tk .set { align-items: flex-start; }
+  .card2.tk .set > .si { margin-top: 2px; }
   .card2 .sec { margin: 12px 0 2px; }
   .dialog { width: min(480px, calc(100% - 32px)); margin: auto; border-radius: 24px; padding: 20px; border: 1px solid rgba(255, 214, 180, .16);
     background: radial-gradient(90% 40% at 10% 0%, rgba(255, 170, 70, .16), transparent 70%), linear-gradient(165deg, #3a2426, #24161b);
@@ -951,18 +1059,104 @@ class GlowPilotPanel extends HTMLElement {
       <div class="sh-head"><span class="ri" style="color:#f3d8b6"><ha-icon icon="${icon}"></ha-icon></span>
         <span class="rt"><span class="rn">${esc(r.name)}</span><span class="rs">${esc(l.on ? t.nOn(l.on, l.total) : t.off)}${l.mood && l.on ? ` · ${esc(l.mood)}` : ""}</span></span>
         <button class="x" data-act="close" aria-label="${esc(t.close)}"><ha-icon icon="mdi:close"></ha-icon></button></div>
-      <div class="card2">
-        <div class="set"><span class="si"><ha-icon icon="mdi:lightbulb-auto"></ha-icon></span><span class="sl"><div class="sn">${esc(t.controlRow)}</div><div class="sh">${esc(t.controlHint)}</div></span>
-          ${sw(ctl, `data-toggle="${esc(r.control_entity || "")}"`, !r.control_entity)}</div>
-        ${r.buttons.available ? `<div class="set"><span class="si"><ha-icon icon="mdi:gesture-tap-button"></ha-icon></span><span class="sl"><div class="sn">${esc(t.buttonsRow)}</div><div class="sh">${esc(t.buttonsHint)}</div></span>
-          ${sw(this._isOn(r.buttons.entity, r.buttons.on) || ctl, `data-toggle="${esc(r.buttons.entity || "")}"`, !r.buttons.entity || ctl)}</div>` : ""}
-        ${r.signals.available ? `<div class="set"><span class="si"><ha-icon icon="mdi:lightbulb-alert"></ha-icon></span><span class="sl"><div class="sn">${esc(t.signalsRow)}</div><div class="sh">${esc(t.signalsHint)}</div></span>
-          ${sw(this._isOn(r.signals.entity, r.signals.on) || ctl, `data-toggle="${esc(r.signals.entity || "")}"`, !r.signals.entity || ctl)}</div>` : ""}
-      </div>
-      <div class="card2">
-        <div class="set col"><span class="si"><ha-icon icon="mdi:home-variant-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.roomType)}</div></span>
-          <div class="ctrl">${typeSel}</div></div>
-        <div class="set col"><span class="si"><ha-icon icon="mdi:weather-night"></ha-icon></span><span class="sl"><div class="sn">${esc(t.night)}</div>
+      ${this._roomSections(r, { sw, ctl, typeSel, lampSel, lights })}
+    </div></div>`;
+  }
+
+  // ----- the room page: fixed sections, each a plain sentence of what it does now and an "Ændr" right there -----
+
+  _src(sources) {
+    const t = this.t.rp;
+    if (sources.includes("own")) return `<span class="src own">${esc(t.own)}</span>`;
+    if (sources.includes("learned")) return `<span class="src">${esc(t.learned)}</span>`;
+    return "";
+  }
+
+  _section(r, key, icon, title, sentence, src, body, opts = {}) {
+    const t = this.t.rp;
+    const open = opts.always || (this._secOpen && this._secOpen.has(`${r.area_id}:${key}`));
+    return `<div class="card2 rsec" data-sec="${key}"><div class="rsh"><span class="si"><ha-icon icon="${icon}"></ha-icon></span>
+        <span class="rst"><span class="rtt">${esc(title)}</span>${src || ""}</span>
+        ${body && !opts.always ? `<button class="btn sm ${open ? "on" : ""}" data-secopen="${esc(r.area_id)}:${key}" aria-expanded="${open}">${esc(open ? t.done : t.change)}</button>` : ""}</div>
+      <div class="rss">${sentence}</div>
+      ${open && body ? `<div class="rsb">${body}</div>` : ""}</div>`;
+  }
+
+  _names(r, ids) {
+    return ids.map((e) => r.lights.find((x) => x.entity_id === e)?.name || this._name(e) || e);
+  }
+
+  _roomSections(r, x) {
+    const t = this.t, rp = t.rp;
+    const V = r.values || {};
+    const S = this._settingsCard(r) || {};
+    const cp = r.copy || {};
+    const smart = V.smart?.value || cp.smart || [];
+    const tk = this._takeoverParts(r);
+    const fmtMin = (m) => t.minutes(this.t === TEXT.da ? String(m).replace(".", ",") : String(m));
+    const val = (k) => V[k]?.value;
+    const srcOf = (...keys) => keys.map((k) => V[k]?.source).filter(Boolean);
+    const out = [];
+    // 1 Status
+    const statusSentence = x.ctl ? rp.ctl : rp.shadow;
+    out.push(this._section(r, "status", "mdi:lightbulb-auto", rp.s.status, esc(statusSentence), "",
+      `<div class="set"><span class="si"><ha-icon icon="mdi:lightbulb-auto"></ha-icon></span><span class="sl"><div class="sn">${esc(t.controlRow)}</div><div class="sh">${esc(t.controlHint)}</div></span>
+        ${x.sw(x.ctl, `data-toggle="${esc(r.control_entity || "")}"`, !r.control_entity)}</div>
+       <div class="set col"><span class="si"><ha-icon icon="mdi:home-variant-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.roomType)}</div></span>
+        <div class="ctrl">${x.typeSel}</div></div>${tk.status}`, { always: true }));
+    // 2 Lamper
+    const auto = val("auto_on_lights") || [];
+    const lt = val("light_timeouts") || {};
+    const lampBits = [rp.nLamps(r.lights.length)];
+    lampBits.push(auto.length ? rp.autoOn(this._names(r, auto).join(", ")) : rp.noAuto);
+    for (const [e, m] of Object.entries(lt)) lampBits.push(rp.lampOff(this._names(r, [e])[0], fmtMin(m)));
+    out.push(this._section(r, "lamps", "mdi:lightbulb-group-outline", rp.s.lamps, esc(lampBits.join(" · ")),
+      this._src(srcOf("auto_on_lights", "light_timeouts")), `${S.autoOn || ""}${S.lampTimes || ""}<div class="sec">${esc(t.lights)}</div>${x.lights}`));
+    // 3 Bevægelse
+    const mv = [];
+    const so = Object.entries(cp.sensor_off || {});
+    mv.push(so.length ? rp.offAny(so.map(([e, m]) => rp.offOn(fmtMin(m), this._name(e) || e)).join(rp.or))
+      : val("timeout_min") ? rp.offAfter(fmtMin(val("timeout_min"))) : rp.offNow);
+    if ((r.learned.lux_sensors || []).length && val("lux_below") != null) mv.push(rp.luxBelow(Math.round(val("lux_below"))));
+    if (cp.sun_below != null) mv.push(rp.sunBelow(cp.sun_below));
+    if (val("warn")) mv.push(rp.warn(r.learned.warn_dim?.brightness_pct ?? 5, cp.warn_s ?? 10));
+    if (r.learned.humidity_hold) mv.push(rp.humid(Object.values(r.learned.humidity_hold).join("/")));
+    if (cp.manual_hold) mv.push(rp.hold(fmtMin(cp.manual_hold)));
+    const sensors = (r.learned.motion_sensors || []).map((e) => this._name(e) || e);
+    out.push(this._section(r, "motion", "mdi:motion-sensor", rp.s.motion, esc(mv.join(" · ")),
+      this._src([...srcOf("timeout_min", "lux_below", "warn", "humidity_hold_above"), ...(cp.sensor_off && so.length || cp.sun_below != null || cp.manual_hold_learned ? ["learned"] : [])]),
+      `<div class="hint">${esc(rp.sensors(sensors.join(", ") || "–"))}</div>${S.timeout || ""}${S.lux || ""}${S.warn || ""}${S.hum || ""}`));
+    // 4 Lysstyrke og farve
+    let lv;
+    if (!smart.includes("follow_day") && cp.copied) {
+      const per = Object.entries(cp.light_pct || {});
+      const bits = per.length ? per.map(([e, p]) => `${this._names(r, [e])[0]} ${cp.template?.includes(e) ? rp.tpl : p + " %"}`) : [];
+      if (val("day_pct") != null && V.day_pct?.source === "own") bits.unshift(rp.dayOwn(val("day_pct")));
+      const night = Object.values(cp.light_night_pct || {})[0] ?? cp.night_pct;
+      if (night != null) bits.push(rp.nightAt(night));
+      const k = Object.values(cp.light_k || {})[0];
+      if (k) bits.push(`${k} K`);
+      if (Object.keys(cp.light_colour || {}).length) bits.push(rp.ownColour);
+      lv = rp.asAuto(bits.join(", ") || "–");
+    } else {
+      lv = rp.followDay(val("max_pct") ?? 100, val("min_pct") ?? "–", val("night_pct") ?? 10);
+    }
+    if (smart.includes("daylight")) lv += ` · ${rp.daylightOn}`;
+    if (smart.includes("night_light")) lv += ` · ${rp.nightLightOn}`;
+    const smartRows = ["follow_day", "daylight", "night_light"].map((k) => `<div class="set"><span class="sl"><div class="sn">${esc(t.tk.s[k][0])}</div><div class="sh">${esc(t.tk.s[k][1])}</div></span>
+      <button class="switch ${smart.includes(k) ? "on" : ""}" role="switch" aria-checked="${smart.includes(k)}" data-smart="${k}" data-area="${esc(r.area_id)}" aria-label="${esc(t.tk.s[k][0])}"></button></div>`).join("");
+    out.push(this._section(r, "levels", "mdi:brightness-6", rp.s.levels, esc(lv),
+      this._src([...srcOf("max_pct", "day_pct", "night_pct", "min_pct", "smart"), ...(cp.copied ? ["learned"] : [])]),
+      `${smartRows}${S.levels || ""}${S.foot || ""}`));
+    // 5 Tider
+    const ti = [rp.nightWin(r.night.start, r.night.end)];
+    for (const [a, b, kind] of cp.no_on || []) ti.push(rp.notOn(a, b, kind ? rp.kind[kind] || kind : ""));
+    if (r.tv.length) ti.push(rp.tvOn);
+    if (r.bedtime?.enabled) ti.push(rp.bed(r.bedtime.start, r.bedtime.off));
+    if (r.evening?.enabled) ti.push(rp.eve(r.evening.start, t.eveColours[r.evening.colour] || r.evening.colour));
+    if (r.wakeup) ti.push(rp.wake(r.wakeup.time));
+    const rt = this._routineParts(r);
+    const nightCtl = `<div class="set col"><span class="si"><ha-icon icon="mdi:weather-night"></ha-icon></span><span class="sl"><div class="sn">${esc(t.night)}</div>
           <div class="sh">${esc(t.nightHint(t.nightSrc[r.night.source] || r.night.source))}</div></span>
           <div class="ctrl"><span class="tp"><span class="lbl">${esc(t.from)}</span><input type="time" data-night="start" data-area="${esc(r.area_id)}" value="${esc(r.night.start)}" aria-label="${esc(t.night)} ${esc(t.from)}"></span>
             <span class="tp"><span class="lbl">${esc(t.to)}</span><input type="time" data-night="end" data-area="${esc(r.area_id)}" value="${esc(r.night.end)}" aria-label="${esc(t.night)} ${esc(t.to)}"></span>
@@ -970,14 +1164,128 @@ class GlowPilotPanel extends HTMLElement {
           <div class="ctrl"><span class="lbl wk">${esc(t.weekend)}</span>
             <span class="tp"><span class="lbl">${esc(t.from)}</span><input type="time" data-night-we="start" data-area="${esc(r.area_id)}" value="${esc(r.night.weekend?.start || "")}" aria-label="${esc(t.weekend)} ${esc(t.from)}"></span>
             <span class="tp"><span class="lbl">${esc(t.to)}</span><input type="time" data-night-we="end" data-area="${esc(r.area_id)}" value="${esc(r.night.weekend?.end || "")}" aria-label="${esc(t.weekend)} ${esc(t.to)}"></span></div>
-          <div class="sh">${esc(t.weekendHint)}</div></div>
-        <div class="set col"><span class="si"><ha-icon icon="mdi:palette-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.lamp)}</div></span>
-          <div class="ctrl">${lampSel}</div></div>
-      </div>
-      ${this._moodsCard(r)}
-      ${this._settingsCard(r)}
-      <div class="card2"><div class="sec">${esc(t.lights)}</div>${lights}</div>
-    </div></div>`;
+          <div class="sh">${esc(t.weekendHint)}</div></div>`;
+    out.push(this._section(r, "times", "mdi:clock-outline", rp.s.times, esc(ti.join(" · ")),
+      this._src([r.night.source === "learned" || (cp.no_on || []).length || r.bedtime?.from || r.evening?.from ? "learned" : "",
+                 r.night.set || r.evening_set || r.bedtime?.moved || r.wakeup ? "own" : ""]),
+      `${nightCtl}${rt.bed}${rt.eve}${rt.tv}${rt.wake}`));
+    // 6 Knapper
+    const btns = (this._data.buttons?.remotes || []).flatMap((rm) => rm.buttons.filter((b) => b.map_area === r.area_id));
+    if (btns.length || r.buttons.available) {
+      const role = (v) => (v && v.startsWith("mood:") ? t.bA.mood : t.bA[v] || v);
+      // per remote, buttons that do the same are told once ("3 knapper: tryk tænd/sluk, …")
+      const byRemote = new Map();
+      for (const b of btns) {
+        const what = b.kinds.map((k) => `${t.bKinds[k].toLowerCase()} ${String(role(b.chosen[k] || b.auto[k]) || "–").toLowerCase()}`).join(", ");
+        const m = byRemote.get(b.remote) || new Map();
+        m.set(what, (m.get(what) || 0) + 1);
+        byRemote.set(b.remote, m);
+      }
+      const lines = [...byRemote].flatMap(([rm, m]) => [...m].map(([what, n]) => `${rm}${n > 1 ? ` (${rp.nButtons(n)})` : ""}: ${what}`));
+      out.push(this._section(r, "buttons", "mdi:gesture-tap-button", rp.s.buttons,
+        lines.map((l) => `<div>${esc(l)}</div>`).join("") || esc(rp.noButtons),
+        this._src(btns.some((b) => Object.keys(b.chosen).length) ? ["own"] : btns.length ? ["learned"] : []),
+        `${r.buttons.available ? `<div class="set"><span class="si"><ha-icon icon="mdi:gesture-tap-button"></ha-icon></span><span class="sl"><div class="sn">${esc(t.buttonsRow)}</div><div class="sh">${esc(t.buttonsHint)}</div></span>
+          ${x.sw(this._isOn(r.buttons.entity, r.buttons.on) || x.ctl, `data-toggle="${esc(r.buttons.entity || "")}"`, !r.buttons.entity || x.ctl)}</div>` : ""}
+         ${btns.map((b, i) => `${i === 0 || btns[i - 1].remote !== b.remote ? `<div class="hint" style="margin:8px 0 0">${esc(b.remote)}</div>` : ""}${this._buttonRow(b)}`).join("")}`));
+    }
+    // 7 Signaler
+    const si = r.signal_info || {};
+    if (r.signals.available || si.steady || si.entry) {
+      const bits = [];
+      if (si.steady) {
+        const ms = Object.entries(si.steady.machines || {});
+        if (ms.length) bits.push(rp.steadyMachines(this._names(r, [si.steady.lamp])[0]));
+        const pr = si.steady.price;
+        if (pr) bits.push(rp.steadyPrice(Object.entries(pr.levels).map(([st, v]) => `${st} ${v.pct} %`).join(" / ")));
+        if ((si.steady.people || []).length) bits.push(rp.peopleHome);
+      } else if (r.signals.available) {
+        const lampName = r.signals.lamp ? this._names(r, [r.signals.lamp])[0] : "–";
+        const nm = si.appliances.length + si.power_machines.length;
+        if (nm) bits.push(rp.pulse(lampName, nm));
+        if (si.price) bits.push(rp.priceTint);
+      }
+      if (si.entry) bits.push(rp.entry(si.entry.seconds));
+      out.push(this._section(r, "signals", "mdi:lightbulb-alert", rp.s.signals, esc(bits.join(" · ")),
+        this._src(si.steady || si.entry ? ["learned"] : r.signals.lamp_set ? ["own"] : []),
+        `${r.signals.available || si.steady ? `<div class="set"><span class="si"><ha-icon icon="mdi:lightbulb-alert"></ha-icon></span><span class="sl"><div class="sn">${esc(t.signalsRow)}</div><div class="sh">${esc(t.signalsHint)}</div></span>
+          ${x.sw(this._isOn(r.signals.entity, r.signals.on), `data-toggle="${esc(r.signals.entity || "")}"`, !r.signals.entity)}</div>` : ""}
+         ${r.signals.available ? `<div class="set col"><span class="si"><ha-icon icon="mdi:palette-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.lamp)}</div></span>
+          <div class="ctrl">${x.lampSel}</div></div>` : ""}
+         <div class="hint">${esc(rp.sources(si.price ? (this._name(si.price) || si.price) : "–", [...si.appliances, ...si.power_machines, ...Object.values(si.steady?.machines || {}).map((m) => m.power).filter(Boolean)].map((e) => this._name(e) || e).join(", ") || "–"))}</div>`));
+    }
+    // 8 Stemninger
+    const shown = (r.mood_list || []).filter((m) => m.shown).map((m) => t.moodNames[m.key] || m.key);
+    out.push(this._section(r, "moods", "mdi:palette-outline", rp.s.moods, esc(rp.moods(shown.join(", ") || "–")),
+      this._src((r.mood_list || []).some((m) => m.set) ? ["own"] : []), this._moodsCard(r)));
+    // 9 Forslag
+    if (tk.sug) {
+      const n = (r.takeover?.suggestions || []).filter((s2) => s2.kind !== "undo").length;
+      out.push(this._section(r, "suggest", "mdi:lightbulb-on-outline", rp.s.suggest, esc(rp.nSug(n)), "", tk.sug, { always: true }));
+    }
+    return out.join("");
+  }
+
+  // ----- taking over: ready?, paused automations, delete after 14 days, what stays theirs, suggestions -----
+
+  _takeoverParts(r) {
+    const t = this.t, k = t.tk;
+    const tk = r.takeover;
+    if (!tk) return { status: "", sug: "" };
+    const ctl = this._live(r).mode === "control";
+    const rd = tk.readiness;
+    const parts = [];
+    if (!ctl && (r.switch_over.length || tk.copied)) {
+      parts.push(`<div class="set col"><span class="si"><ha-icon icon="${rd.ready ? "mdi:check-decagram" : "mdi:timer-sand"}"></ha-icon></span>
+        <span class="sl"><div class="sn">${esc(rd.ready ? k.ready : k.notReady)}${rd.pct != null ? ` <span class="pill ${rd.ready ? "ok" : "dim"}">${rd.pct} %</span>` : ""}</div>
+        <div class="sh">${esc(rd.n ? (rd.ready ? k.readyHint(rd.pct, rd.n) : k.notReadyHint(rd.n)) : k.notReadyHint(0))}</div></span>
+        <div class="ctrl"><button class="btn ${rd.ready ? "pri" : ""}" data-switch-over="${esc(r.area_id)}"><ha-icon icon="mdi:swap-horizontal"></ha-icon>${esc(k.takeOver)}</button></div></div>`);
+    }
+    if (ctl && tk.paused.length) {
+      parts.push(`<div class="set col"><span class="si"><ha-icon icon="mdi:pause-circle-outline"></ha-icon></span>
+        <span class="sl"><div class="sn">${esc(k.paused)}</div><div class="sh">${esc(k.pausedHint)}</div>
+        <div class="sh">${tk.paused.map((p) => esc(p.alias)).join(" · ")}</div></span>
+        <div class="ctrl"><button class="btn sm" data-tk="take_back" data-area="${esc(r.area_id)}" data-name="${esc(r.name)}"><ha-icon icon="mdi:undo"></ha-icon>${esc(k.takeBack)}</button></div></div>`);
+    }
+    if (tk.delete_due && tk.delete.length) {
+      const days = tk.since ? Math.floor((Date.now() - new Date(tk.since).getTime()) / 864e5) : 14;
+      parts.push(`<div class="set col warnbox"><span class="si"><ha-icon icon="mdi:delete-clock-outline"></ha-icon></span>
+        <span class="sl"><div class="sn">${esc(k.deleteQ)}</div><div class="sh">${esc(k.deleteHint(days))}</div>
+        ${tk.delete.map((x) => `<div class="sh">• ${esc(x.alias)}${x.ui ? "" : ` – <i>${esc(k.inYaml(x.file))}</i>`}</div>`).join("")}</span>
+        <div class="ctrl">${tk.delete.some((x) => x.ui) ? `<button class="btn warn sm" data-tk="delete" data-area="${esc(r.area_id)}"><ha-icon icon="mdi:delete"></ha-icon>${esc(k.del)}</button>` : ""}
+          <button class="btn sm" data-tk="snooze" data-area="${esc(r.area_id)}"><ha-icon icon="mdi:clock-outline"></ha-icon>${esc(k.wait)}</button></div></div>`);
+    }
+    if (tk.deleted.length) {
+      parts.push(`<div class="set col"><span class="si"><ha-icon icon="mdi:backup-restore"></ha-icon></span>
+        <span class="sl"><div class="sn">${esc(k.deleted)}</div><div class="sh">${esc(k.deletedHint)}</div></span>
+        <div class="ctrl">${tk.deleted.map((d) => `<button class="btn sm" data-tk="restore" data-area="${esc(r.area_id)}" data-aid="${esc(d.id)}"><ha-icon icon="mdi:restore"></ha-icon>${esc(k.restore)}: ${esc(d.alias)}</button>`).join("")}</div></div>`);
+    }
+    if (r.kept && r.kept.length) {
+      parts.push(`<div class="set col"><span class="si"><ha-icon icon="mdi:account-cog-outline"></ha-icon></span>
+        <span class="sl"><div class="sn">${esc(k.kept)}</div><div class="sh">${esc(k.keptHint)}</div>
+        ${r.kept.map((x) => `<div class="sh">• ${esc(x.alias)} – ${esc(x.reason === "partly" ? k.partly + (x.gaps || []).map((g) => {
+          const [code, arg] = [g.split(":")[0], g.split(":").slice(1).join(":")];
+          return code === "switch" ? k.gap.switch(arg) : code === "service" ? (arg === "template" ? k.gap.template : k.gap.service(arg)) : (k.gap[code] || g);
+        }).join("; ") : String(x.reason).startsWith("kinds:")
+          ? k.reasonKinds + String(x.reason).slice(6).split(",").filter(Boolean).map((q) => t.kinds[q] || q).join(", ")
+          : (t.reasons[x.reason] || t.reasons.other))}</div>`).join("")}</span></div>`);
+    }
+    const statusParts = parts.slice();
+    const sug = tk.suggestions || [];
+    if (sug.length) {
+      const rows = sug.map((x) => {
+        if (x.kind === "undo") {
+          return `<div class="sh">${esc(k.undoOf[x.key] || x.key)} <button class="btn sm" data-tk="undo" data-key="${esc(x.key)}" data-area="${esc(r.area_id)}">${esc(k.undo)}</button></div>`;
+        }
+        const [name, hint] = x.kind === "level" ? [k.level(x.phase, x.value, x.count, x.direction), ""] : (k.s[x.key] || [x.key, ""]);
+        return `<div class="sug"><div class="sn">${esc(name)}</div>${hint ? `<div class="sh">${esc(hint)}</div>` : ""}
+          <div class="sugb"><button class="btn pri sm" data-tk="apply" data-key="${esc(x.key)}" data-area="${esc(r.area_id)}">${esc(k.on)}</button>
+          <button class="btn sm" data-tk="dismiss" data-key="${esc(x.key)}" data-area="${esc(r.area_id)}">${esc(k.no)}</button></div></div>`;
+      }).join("");
+      parts.push(`<div class="set col"><span class="si"><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon></span>
+        <span class="sl"><div class="sn">${esc(k.sug)}</div><div class="sh">${esc(tk.copied && !tk.smart.length ? k.copyHint : k.sugHint)}</div>${rows}</span></div>`);
+    }
+    return { status: statusParts.join(""), sug: parts.slice(statusParts.length).join("") };
   }
 
   // ----- which built-in moods the room offers: what fits it by itself, or the owner's choice -----
@@ -1074,16 +1382,16 @@ class GlowPilotPanel extends HTMLElement {
             <span class="sv">${esc(own ? t.minutes(m) : t.asRoom)}</span>
             <button data-lt="${esc(x.entity_id)}" data-d="1" data-area="${a}" aria-label="${esc(t.more)}" ${own && m >= 120 ? "disabled" : ""}><ha-icon icon="mdi:plus"></ha-icon></button></span></div>`;
         }).join("")}${this._vsub(r, "light_timeouts")}</div>` : "";
-    return `<div class="card2"><div class="sec">${esc(t.settings)}</div><div class="hint">${esc(t.settingsHint)}</div>
-      ${stepRow("timeout_min", 1, 120)}${lampTimes}
-      ${hasLux ? stepRow("lux_below", 5, 1000) : ""}
-      ${hasLux ? this._lightTest(r) : ""}
-      ${slider("max_pct")}${slider("day_pct")}${slider("min_pct")}${slider("night_pct")}
-      ${toggle("warn", !!V.warn.value, V.warn.value ? t.warnHint(warnPct) : "")}
-      ${hum.length || V.humidity_hold_above.learned != null ? toggle("humidity_hold_above", humOn, "", humExtra) : ""}
-      <div class="vf"><div class="vn">${esc(t.v.auto_on_lights)}</div>${checks}${this._vsub(r, "auto_on_lights")}</div>
-      ${anyOwn || lamp ? `<div class="vfoot"><span class="lbl">${esc(lamp)}</span>${anyOwn ? `<button class="btn sm" data-act="vreset-all" data-area="${a}"><ha-icon icon="mdi:restore"></ha-icon>${esc(t.resetAll)}</button>` : ""}</div>` : ""}
-    </div>`;
+    // The room page puts each piece in its own section (Lamper, Bevægelse, Lysstyrke)
+    return {
+      timeout: stepRow("timeout_min", 1, 120), lampTimes,
+      lux: hasLux ? stepRow("lux_below", 5, 1000) + this._lightTest(r) : "",
+      levels: `${slider("max_pct")}${slider("day_pct")}${slider("min_pct")}${slider("night_pct")}`,
+      warn: toggle("warn", !!V.warn.value, V.warn.value ? t.warnHint(warnPct) : ""),
+      hum: hum.length || V.humidity_hold_above.learned != null ? toggle("humidity_hold_above", humOn, "", humExtra) : "",
+      autoOn: `<div class="vf"><div class="vn">${esc(t.v.auto_on_lights)}</div>${checks}${this._vsub(r, "auto_on_lights")}</div>`,
+      foot: anyOwn || lamp ? `<div class="vfoot"><span class="lbl">${esc(lamp)}</span>${anyOwn ? `<button class="btn sm" data-act="vreset-all" data-area="${a}"><ha-icon icon="mdi:restore"></ha-icon>${esc(t.resetAll)}</button>` : ""}</div>` : "",
+    };
   }
 
   /** The room's light test: what its sensor sees of the lamps, and a button to measure it. */
@@ -1226,21 +1534,10 @@ class GlowPilotPanel extends HTMLElement {
 
   // ----- 3. routines -----
 
-  _routines() {
+  /** One room's routines: good-night fade, evening light, TV evening, wake-up (the Routines tab and the room page). */
+  _routineParts(r) {
     const t = this.t;
-    const d = this._data;
-    const h = d.house;
     const sw = (on, attrs, disabled) => `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" ${attrs} ${disabled ? "disabled" : ""}></button>`;
-    const awayOn = this._isOn(h.away.entity, h.away.on);
-    const smokeOn = this._isOn(h.smoke.entity, h.smoke.on);
-    const house = `<div class="glass"><div class="h"><ha-icon icon="mdi:home-outline"></ha-icon>${esc(t.house)}</div>
-      <div class="set"><span class="si"><ha-icon icon="mdi:home-export-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.away)}</div>
-        <div class="sh">${esc(t.awayHint(h.away.rooms.join(", ")))}${h.away.rooms.length ? "" : ` ${esc(t.awayNone)}`}${h.away.running ? ` · ${esc(t.awayNow(this._name(h.away.running)))}` : ""}</div></span>
-        ${sw(awayOn, `data-toggle="${esc(h.away.entity || "")}"`, !h.away.entity)}</div>
-      <div class="set"><span class="si"><ha-icon icon="mdi:smoke-detector-variant-alert"></ha-icon></span><span class="sl"><div class="sn">${esc(t.smoke)}</div>
-        <div class="sh">${esc(t.smokeHint(h.smoke.sensors))}</div></span>
-        ${sw(smokeOn, `data-toggle="${esc(h.smoke.entity || "")}"`, !h.smoke.entity)}</div></div>`;
-    const rooms = d.rooms.map((r) => {
       const w = r.wakeup;
       const days = w ? w.days : ["mon", "tue", "wed", "thu", "fri"];
       const wake = `<div class="set col"><span class="si"><ha-icon icon="mdi:weather-sunset-up"></ha-icon></span>
@@ -1272,6 +1569,25 @@ class GlowPilotPanel extends HTMLElement {
           ${r.evening_set ? `<button class="btn sm" data-act="eve-reset" data-area="${ea}">${esc(t.reset)}</button>` : ""}</div></div>`;
       const tv = r.tv.length ? `<div class="set"><span class="si"><ha-icon icon="mdi:television"></ha-icon></span><span class="sl"><div class="sn">${esc(t.tv)}</div>
         <div class="sh">${esc(t.tvHint)}</div></span></div>` : "";
+      return { bed, eve, tv, wake };
+  }
+
+  _routines() {
+    const t = this.t;
+    const d = this._data;
+    const h = d.house;
+    const sw = (on, attrs, disabled) => `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" ${attrs} ${disabled ? "disabled" : ""}></button>`;
+    const awayOn = this._isOn(h.away.entity, h.away.on);
+    const smokeOn = this._isOn(h.smoke.entity, h.smoke.on);
+    const house = `<div class="glass"><div class="h"><ha-icon icon="mdi:home-outline"></ha-icon>${esc(t.house)}</div>
+      <div class="set"><span class="si"><ha-icon icon="mdi:home-export-outline"></ha-icon></span><span class="sl"><div class="sn">${esc(t.away)}</div>
+        <div class="sh">${esc(t.awayHint(h.away.rooms.join(", ")))}${h.away.rooms.length ? "" : ` ${esc(t.awayNone)}`}${h.away.running ? ` · ${esc(t.awayNow(this._name(h.away.running)))}` : ""}</div></span>
+        ${sw(awayOn, `data-toggle="${esc(h.away.entity || "")}"`, !h.away.entity)}</div>
+      <div class="set"><span class="si"><ha-icon icon="mdi:smoke-detector-variant-alert"></ha-icon></span><span class="sl"><div class="sn">${esc(t.smoke)}</div>
+        <div class="sh">${esc(t.smokeHint(h.smoke.sensors))}</div></span>
+        ${sw(smokeOn, `data-toggle="${esc(h.smoke.entity || "")}"`, !h.smoke.entity)}</div></div>`;
+    const rooms = d.rooms.map((r) => {
+      const { bed, eve, tv, wake } = this._routineParts(r);
       const icon = ROOM_ICON[r.room_type] || ROOM_ICON.other;
       return `<div class="glass"><div class="h"><ha-icon icon="${icon}"></ha-icon>${esc(r.name)}<span class="r">${this._modePill(this._live(r).mode)}</span></div>
         ${bed}${eve}${tv}${wake}</div>`;
@@ -1282,17 +1598,15 @@ class GlowPilotPanel extends HTMLElement {
 
   // ----- buttons -----
 
-  _buttons() {
+  /** One button of a remote: its room and what press / double / hold / turn does (Buttons tab and room page). */
+  _buttonRow(x) {
     const t = this.t;
     const d = this._data;
     const b = d.buttons || { remotes: [], choices: {} };
-    if (!b.remotes.length) return `<div class="glass"><div class="hint" style="margin:0">${esc(t.bNone)}</div></div>`;
     const hit = this._hit && Date.now() - this._hit.at < 8000 ? this._hit : null;
     const moods = [...d.builtin_moods.map((m) => [m.key, m.name])];
     const roomsSorted = [...d.rooms].sort((a, c) => a.name.localeCompare(c.name));
     const label = (v) => (v && v.startsWith("mood:") ? `${t.bA.mood}: ${moods.find(([k]) => k === v.slice(5))?.[1] || v.slice(5)}` : (t.bA[v] || v));
-    const remotes = b.remotes.map((r) => {
-      const rows = r.buttons.map((x) => {
         const on = hit && hit.key === x.key;
         const areaSel = `<select data-bkey="${esc(x.key)}" data-bkind="area" aria-label="${esc(t.bRoom)}">
           <option value="" ${x.area_id ? "" : "selected"}>${esc(t.bRoomAuto(x.auto_area))}</option>
@@ -1310,7 +1624,19 @@ class GlowPilotPanel extends HTMLElement {
         return `<div class="bt ${on ? "hit" : ""}" data-bt="${esc(x.key)}"><div class="bh"><ha-icon icon="mdi:gesture-tap-button"></ha-icon>${esc(t.bButton(x.channel))}${on ? `<span class="pressed">${esc(t.bPressed)}</span>` : ""}</div>
           ${x.owner ? `<div class="warn">${esc(t.bOwner(x.owner))}</div>` : !x.acts ? `<div class="warn">${esc(t.bShadow)}</div>` : ""}
           <div class="br"><span class="bl">${esc(t.bRoom)}</span>${areaSel}</div>${kinds}</div>`;
-      }).join("");
+  }
+
+  _buttons() {
+    const t = this.t;
+    const d = this._data;
+    const b = d.buttons || { remotes: [], choices: {} };
+    if (!b.remotes.length) return `<div class="glass"><div class="hint" style="margin:0">${esc(t.bNone)}</div></div>`;
+    const hit = this._hit && Date.now() - this._hit.at < 8000 ? this._hit : null;
+    const moods = [...d.builtin_moods.map((m) => [m.key, m.name])];
+    const roomsSorted = [...d.rooms].sort((a, c) => a.name.localeCompare(c.name));
+    const label = (v) => (v && v.startsWith("mood:") ? `${t.bA.mood}: ${moods.find(([k]) => k === v.slice(5))?.[1] || v.slice(5)}` : (t.bA[v] || v));
+    const remotes = b.remotes.map((r) => {
+      const rows = r.buttons.map((x) => this._buttonRow(x)).join("");
       return `<div class="glass"><div class="h"><ha-icon icon="mdi:remote"></ha-icon>${esc(r.name)}${r.area ? `<span class="r lbl">${esc(r.area)}</span>` : ""}</div>${rows}</div>`;
     });
     const half = Math.ceil(remotes.length / 2);
@@ -1399,6 +1725,7 @@ class GlowPilotPanel extends HTMLElement {
       const shadow = l.mode !== "control";
       cards.push(`<div class="glass"><div class="gh"><span class="ri"><ha-icon icon="${icon}"></ha-icon></span><span class="gn">${esc(r.name)}</span>${this._modePill(l.mode)}</div>
         ${r.agreement.n ? `<div class="hint">${esc(t.agreement)}: ${r.agreement.pct} % · ${esc(t.agreeOf(r.agreement.agree, r.agreement.n))}</div>` : ""}
+        ${shadow && r.takeover ? `<div class="hint"><span class="pill ${r.takeover.readiness.ready ? "ok" : "dim"}">${esc(r.takeover.readiness.ready ? t.tk.ready : t.tk.notReady)}</span></div>` : ""}
         ${rows.map((m) => this._migRow(m, r.area_id)).join("")}
         <div class="bot" style="margin-top:6px">${shadow
           ? `<button class="btn pri" data-switch-over="${esc(r.area_id)}"><ha-icon icon="mdi:swap-horizontal"></ha-icon>${esc(t.switchOver)}</button>`
@@ -1637,6 +1964,50 @@ class GlowPilotPanel extends HTMLElement {
         run: () => this._service("automation", off ? "turn_off" : "turn_on", { entity_id: id }),
       };
       this._render();
+      return;
+    }
+    const sec = el("[data-secopen]");
+    if (sec) {
+      this._secOpen = this._secOpen || new Set();
+      const k = sec.dataset.secopen;
+      if (this._secOpen.has(k)) this._secOpen.delete(k); else this._secOpen.add(k);
+      this._render();
+      return;
+    }
+    const smb = el("[data-smart]");
+    if (smb) {
+      const r = this._room(smb.dataset.area);
+      const cur = [...(r?.values?.smart?.value || [])];
+      const k = smb.dataset.smart;
+      this._queueValue(smb.dataset.area, "smart", cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]);
+      return;
+    }
+    const tkb = el("[data-tk]");
+    if (tkb) {
+      const action = tkb.dataset.tk, area = tkb.dataset.area;
+      const go = async () => {
+        try {
+          const msg = { type: "glow_pilot/takeover", area_id: area, action };
+          if (tkb.dataset.key) msg.key = tkb.dataset.key;
+          if (tkb.dataset.aid) msg.automation_id = tkb.dataset.aid;
+          const res = await this._hass.callWS(msg);
+          if (res?.panel) this._data = res.panel;
+        } catch (err) {
+          this._toast(err?.message || String(err));
+        }
+        this._render();
+      };
+      if (action === "take_back" || action === "delete") {
+        const r = this._room(area);
+        const del = action === "delete";
+        this._dialog = {
+          title: del ? t.tk.deleteQ : t.tk.takeBackQ(tkb.dataset.name || r?.name || ""),
+          body: del ? t.tk.deletedHint : t.tk.takeBackBody,
+          list: del ? (r?.takeover?.delete || []).filter((x) => x.ui).map((x) => x.alias) : undefined,
+          ok: del ? t.tk.del : t.tk.takeBack, okClass: del ? "warn" : "pri", run: go,
+        };
+        this._render();
+      } else go();
       return;
     }
     const so = el("[data-switch-over]");

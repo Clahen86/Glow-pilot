@@ -259,6 +259,11 @@ class Routines:
         now = dt_util.now()
         if self.alarm or not self._evening(now):
             return
+        if win := (self.e.extra.tv_times or {}).get("window"):
+            # the owner's TV automation only lights up within its hours (17:59–23:59)
+            h, (a, b) = now.hour + now.minute / 60, win
+            if not ((h >= a or h < b) if a > b else (a <= h < b)):
+                return
         set_at = self.mood_by_person_at.get(area.area_id)
         if set_at and dt_util.utcnow() - set_at < timedelta(minutes=TV_MOOD_QUIET_MIN):
             self._log(area, tv, "skip", [], "TV on, but you set a mood less than 30 min ago", True)
@@ -274,13 +279,29 @@ class Routines:
                                    "snapshot": moods.snapshot(states)}
         self.e.apply_mood(area.area_id, "film", by="tv")
 
+    def _tv_off_lights(self, area: Area) -> list[str]:
+        """The owner's TV automation switches these off when the TV goes off (or at its time): their way."""
+        tt = self.e.extra.tv_times or {}
+        if not tt.get("off") and tt.get("off_at") is None:
+            return []
+        return [x for x in area.lights if x in tt.get("lights", [])]
+
     @callback
-    def _tv_end(self, area_id: str, tv: str) -> None:
+    def _tv_end(self, area_id: str, tv: str, at_time: bool = False) -> None:
         self._tv_off.pop(area_id, None)
         info = self.film.pop(area_id, None)
         area = self.e.light_areas.get(area_id)
         if not info or not area or self.e.active_mood.get(area_id) != "film" or self.alarm:
             return  # someone changed the room meanwhile: theirs wins
+        tt = self.e.extra.tv_times or {}
+        if (offs := self._tv_off_lights(area)) and (at_time or tt.get("off")):
+            targets = [x for x in offs if (st := self.hass.states.get(x)) and st.state == STATE_ON]
+            if targets:
+                self.e._switch_off(targets)
+            self.e._end_mood(area_id)
+            self.e._decide(area, tv, "turn_off", targets,
+                           "TV evening over at its time: off" if at_time else "TV off: the lights off, as your automation")
+            return
         if before := info["before_mood"]:
             self.e.apply_mood(area_id, before, by="tv")
             return
@@ -312,7 +333,23 @@ class Routines:
         for area_id, ev in self.evening.items():
             if ev["enabled"]:
                 self._evening_tick(area_id, ev, now, hour)
+        self._tv_clock(now, hour)
         self._away_tick(now, hour)
+
+    def _tv_clock(self, now: datetime, hour: float) -> None:
+        """The TV automation's own times: at its "off" time (02:59) the evening ends, at its "on" time (18:00) a
+        TV that is already on starts it."""
+        tt = self.e.extra.tv_times or {}
+        for tv, area_id in self.tvs.items():
+            area = self.e.light_areas.get(area_id)
+            if not area:
+                continue
+            if (off := tt.get("off_at")) is not None and abs(hour - off) < 1 / 120 and area_id in self.film:
+                self._tv_end(area_id, tv, at_time=True)
+            elif (on := tt.get("on_at")) is not None and abs(hour - on) < 1 / 120 and area_id not in self.film:
+                st = self.hass.states.get(tv)
+                if st and st.state in TV_ON:
+                    self._tv_start(area, tv)
 
     # bedtime
 
@@ -687,6 +724,11 @@ class Routines:
             return
         if start is None or abs(hour - start) >= 1 / 120 or area_id in self.e.active_mood:
             return
+        sw = [x for x in ev.get("off_switches", []) if (st := self.hass.states.get(x)) and st.state == STATE_ON]
+        if sw:  # the owner's automation switched these off as the evening began (a LED strip)
+            self._log(area, "evening", "turn_off", sw, "evening light: off as your automation did", acted)
+            if acted:
+                self.e._send("turn_off", {"entity_id": sw}, sw, STATE_OFF)
         targets = sorted(x for x in lit if not self.e._held(self.e.lights[x]))
         if not targets:
             return

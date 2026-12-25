@@ -266,6 +266,10 @@
         "light_timeouts": {
           "name": "Sluk-tid pr. lampe",
           "description": "Lamper der slukker før eller senere end rummet, som lampe: minutter. Tom: alle følger rummet."
+        },
+        "smart": {
+          "name": "Glow Pilots egne måder",
+          "description": "Slået til i rummet: follow_day (lysstyrke og farve følger solen), daylight (lamperne giver kun det, dagslyset mangler), night_light (natlys). Ingen: som din automation havde det."
         }
       }
     },

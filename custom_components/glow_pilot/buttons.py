@@ -45,7 +45,7 @@ MOOD_CYCLE = ("cosy", "film", "dinner", "bright")
 KELVIN_STEP = 250  # per wheel click when the wheel is set to colour temperature
 # What the owner can choose per button in the panel ("auto": Glow Pilot decides, as before).
 KINDS = ("press", "double", "hold", "rotate")
-_PLAIN = ("auto", "toggle", "on", "off", "moods", "all_off", "nothing")
+_PLAIN = ("auto", "toggle", "on", "off", "moods", "all_off", "colour", "nothing")
 CHOICES = {"press": _PLAIN, "double": _PLAIN, "hold": (*_PLAIN, "up", "down"),
            "rotate": ("auto", "kelvin", "moods", "nothing")}
 EVENT_PRESSED = "glow_pilot_button_pressed"
@@ -262,6 +262,9 @@ class Buttons:
     def __init__(self, engine: Engine) -> None:
         self.e = engine
         self.hass = engine.hass
+        import random
+
+        self._rng = random.Random()
         self.remotes: dict[str, Remote] = {}  # remote id -> remote
         self.by_entity: dict[str, str] = {}  # event/action entity -> remote id
         self.enabled: set[str] = set()  # areas whose buttons act in shadow mode too (stored)
@@ -426,9 +429,15 @@ class Buttons:
         return (ref if ref in self.remotes else None), None
 
     def _lights_of(self, lights: set[str]) -> list[str]:
-        """Learned targets (groups expanded) that Glow Pilot drives."""
+        """Learned targets (groups expanded) that Glow Pilot drives. A switch (a LED strip on a plug) goes as the
+        light Home Assistant's "change device type" made of it, else as the switch itself in its room."""
         out: list[str] = []
-        for light in sorted(lights):
+        for light in sorted(lights, key=lambda x: (x.startswith("switch."), x)):
+            if light.startswith("switch."):
+                x = self.e.switch_light(light) or (light if self.e.disc.area_of.get(light) else None)
+                if x and x not in out:
+                    out.append(x)
+                continue
             for x in self.e.disc.groups.get(light, [light]):
                 if x in self.e._light_area and x not in out:
                     out.append(x)
@@ -460,7 +469,10 @@ class Buttons:
                         self.unmapped[remote.name] = "no area with lights"
                         continue
                     lights, binding = list(area.lights), None
-                area_id = self.e._light_area[lights[0]]
+                area_id = self.e._light_area.get(lights[0]) or self.e.disc.area_of.get(lights[0])
+                if not area_id or area_id not in self.e.light_areas:
+                    self.unmapped[remote.name] = "no area with lights"
+                    continue
                 self.mappings[(remote.remote_id, channel)] = Mapping(area_id, lights, binding)
 
     def areas(self) -> set[str]:
@@ -539,6 +551,7 @@ class Buttons:
                     "auto_area": areas[m0.area_id].name if (m0 := self.mapping(rid, channel)) and m0.area_id in areas
                     else None,
                     "area": areas[m.area_id].name if m and m.area_id in areas else None,
+                    "map_area": m.area_id if m else None, "remote": remote.name,
                     "acts": bool(m) and self.acts(m.area_id), "auto": auto,
                     "owner": self._owner_still_runs(m) if m else None,
                 })
@@ -671,7 +684,7 @@ class Buttons:
                 return "on" if p.channel == 1 else "off"  # two-button on/off remote
             return "toggle"
         if p.kind == DOUBLE:
-            return learned["double"] if learned.get("double") in ("on", "off", "toggle") else "moods"
+            return learned["double"] if learned.get("double") in ("on", "off", "toggle", "nothing") else "moods"
         if p.kind == HOLD:
             if p.hint in ("up", "down"):
                 return p.hint
@@ -735,6 +748,8 @@ class Buttons:
             self.e._decide(area, trigger, "button", m.lights,
                            f"{label}: {what} – your automation {owner!r} still handles it", button=label)
             return
+        if role == "nothing":
+            return  # the owner's automation ignores it (only a single press does something)
         if role == "all_off":
             self._all_off(trigger, f"{label}: {what}")
             return
@@ -768,7 +783,10 @@ class Buttons:
         step = (ROTATE_STEP_PCT * p.step) if p.kind in (ROTATE_UP, ROTATE_DOWN) else None
         if role in ("warmer", "cooler"):
             step = KELVIN_STEP * p.step
-        self.act(area, m.lights, role, trigger, f"{label}: {what}", step_pct=step)
+        colour = None
+        if role == "colour":
+            colour = (m.binding.colours.get(kind_of(p)) if m.binding else None) or "random"
+        self.act(area, m.lights, role, trigger, f"{label}: {what}", step_pct=step, colour=colour)
 
     def _all_off(self, trigger: str, why: str) -> None:
         """Every room with lights off; rooms where buttons don't act yet are only logged."""
@@ -787,18 +805,25 @@ class Buttons:
         @callback
         def tick(_now: datetime | None = None) -> None:
             count["n"] += 1
-            self.act(area, m.lights, role, trigger, f"{label}: hold", step_pct=HOLD_STEP_PCT, quiet=count["n"] > 1)
-            if count["n"] < HOLD_MAX_STEPS:
-                self._holds[key] = async_call_later(self.hass, HOLD_EVERY_S, tick)
+            b = m.binding
+            step = round(b.hold_step) if b and b.hold_step else HOLD_STEP_PCT  # the owner's own step and pace
+            every = b.hold_every if b and b.hold_every else HOLD_EVERY_S
+            self.act(area, m.lights, role, trigger, f"{label}: hold", step_pct=max(1, step), quiet=count["n"] > 1)
+            if count["n"] < HOLD_MAX_STEPS * max(1, round(HOLD_EVERY_S / every)):
+                self._holds[key] = async_call_later(self.hass, every, tick)
             else:
                 self._holds.pop(key, None)
 
         tick()
 
     def act(self, area: Area, lights: list[str], role: str, trigger: str, why: str,
-            step_pct: int | None = None, quiet: bool = False) -> None:
+            step_pct: int | None = None, quiet: bool = False, colour: Any = None) -> None:
         """Do it, as a person's own action: a manual hold on what we change, like the card."""
         e = self.e
+        from .engine import LightRT
+
+        for x in lights:
+            e.lights.setdefault(x, LightRT())  # (a switch taken as a lamp)
         states = {x: st for x in lights if (st := self.hass.states.get(x)) and st.state not in _BAD}
         if not states:
             e._decide(area, trigger, "button", lights, f"{why}: no power")
@@ -817,7 +842,18 @@ class Buttons:
                 rt.blocked = True
             e._decide(area, trigger, "button", targets, f"{why}: off", button_role="off")
             return
-        if role == "on":
+        if role == "colour":
+            # The colour the owner's button set (a random hue, as their template did)
+            lamps = [x for x, st in states.items() if "color" in circadian.capabilities(dict(st.attributes))]
+            if not lamps:
+                if not quiet:
+                    e._decide(area, trigger, "button", targets, f"{why}: no lights that can show a colour")
+                return
+            hs = [float(self._rng.randrange(360)), 100.0] if colour == "random" or not colour else list(colour)
+            e._send("turn_on", {"entity_id": lamps, "hs_color": hs}, lamps, STATE_ON)
+            reason = f"{why}: colour {round(hs[0])}°"
+            targets = lamps
+        elif role == "on":
             s = e.settings(area)
             t = e.room_target(area, s=s)
             for x, st in states.items():

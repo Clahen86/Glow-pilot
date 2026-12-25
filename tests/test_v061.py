@@ -83,7 +83,7 @@ async def test_own_brightness_values(hass, gp, freezer):
     entry, _ = gp
     engine = entry.runtime_data
     hass.states.async_set("sensor.hall_lux", "60")
-    await values(hass, lux_below=100, max_pct=70, min_pct=20)
+    await values(hass, lux_below=100, max_pct=70, min_pct=20, smart=["follow_day", "daylight", "night_light"])
     await motion(hass)
     d = decision(hass)
     # Day: full by the sun, 60 of 100 lx of daylight takes 30 % off, and the own cap (70) is the top.

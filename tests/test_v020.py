@@ -55,7 +55,7 @@ def apply(hass, call, attrs):
 
 def apply_bath(hass, call):
     """The bath bulb reports what it was sent: full brightness, the sent colour temperature."""
-    apply(hass, call, {**CT_FULL, "color_temp_kelvin": call.data["color_temp_kelvin"]})
+    apply(hass, call, {**CT_FULL, "color_temp_kelvin": call.data.get("color_temp_kelvin", 2700)})
 
 
 # ---------- 1. brightness from the room's lux sensor, locked while lit ----------
@@ -190,15 +190,15 @@ async def test_import_attributes_show_new_learning(hass: HomeAssistant, tmp_path
     assert learned["humidity_hold"] == {"sensor.ground_bath_humidity": 60.0}
     assert learned["auto_on"] is True
     sw = hass.states.get("switch.glow_pilot_ground_bath").attributes
-    # The night level isn't copied from the automation: Glow Pilot's own night light
-    assert sw["timeout_min"] == 5.0 and sw["night_pct"] == 10 and sw["auto_on"] is True
+    # The night level is copied from the automation (the owner's way is the start)
+    assert sw["timeout_min"] == 5.0 and sw["night_pct"] == 15 and sw["auto_on"] is True
 
 
 async def test_learned_day_and_night_brightness(hass: HomeAssistant, tmp_path, freezer):
     _, calls = await _bath_home(hass, tmp_path, freezer)
     await setstate(hass, "binary_sensor.ground_bath_occupancy", "on")
-    # Brightness follows the sun, not the automation's 100 %: a little lower in the hour before the night
-    assert calls["on"][0].data["brightness_pct"] == 85
+    # The automation's own 100 % by day (copied), its 15 % at night
+    assert calls["on"][0].data["brightness_pct"] == 100
     assert decision(hass, "ground_bath").attributes["reason"] == "motion, day"
     apply_bath(hass, calls["on"][0])
     await setstate(hass, "binary_sensor.ground_bath_occupancy", "off")
@@ -209,7 +209,7 @@ async def test_learned_day_and_night_brightness(hass: HomeAssistant, tmp_path, f
     freezer.move_to("2026-06-01 23:30:00+00:00")
     hass.states.async_set("light.ground_bath", "off", CT, context=calls["off"][0].context)
     await setstate(hass, "binary_sensor.ground_bath_occupancy", "on")
-    assert calls["on"][-1].data["brightness_pct"] == 10
+    assert calls["on"][-1].data["brightness_pct"] == 15
 
 
 async def test_humidity_holds_then_warning_dim_then_off(hass: HomeAssistant, tmp_path, freezer):
@@ -228,6 +228,10 @@ async def test_humidity_holds_then_warning_dim_then_off(hass: HomeAssistant, tmp
     assert warn["brightness_pct"] == 1 and warn["transition"] == 4
     assert not calls["off"]
     freezer.tick(timedelta(seconds=11))
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert not calls["off"]  # the owner's own wait after the dim (30 s), not Glow Pilot's 10 s
+    freezer.tick(timedelta(seconds=20))
     async_fire_time_changed(hass, dt_util.utcnow())
     await hass.async_block_till_done()
     assert calls["off"][0].data["entity_id"] == ["light.ground_bath"]

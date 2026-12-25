@@ -145,7 +145,10 @@ def test_learn_from_owner_automations():
     assert res.buttons[(BAD_W + "2", None)].roles == {"press": "off", "hold": "down"}
     assert res.buttons[("z2m:Kontakt stue", None)].lights == {"light.loft"}
     assert res.mqtt_bases == {"zigbee2mqtt_sensor"}
-    assert res.other_use == {"dev_freja": "Freja LED", "event.stue_termostat_button_3": "Stue termostat knap 3"}
+    assert res.other_use == {"event.stue_termostat_button_3": "Stue termostat knap 3"}
+    # A LED strip on a plug, switched by a button, is a lamp too (the owner's way is copied)
+    assert res.buttons[("dev_freja", 1)].lights == {"switch.led"}
+    assert res.buttons[("dev_freja", 1)].roles == {"press": "on"}
     assert res.film == {"light.bordlampe": {"rgb_color": [255, 0, 0], "brightness_pct": 100},
                         "light.sofa_1": {"brightness_pct": 10, "color_temp_kelvin": 2200},
                         "light.sofa_2": {"brightness_pct": 10, "color_temp_kelvin": 2200}}
@@ -308,7 +311,7 @@ async def test_night_window_learned_and_set(hass, tmp_path, freezer):
     assert (attrs["night_start"], attrs["night_end"], attrs["night_source"]) == ("22:00", "07:00", "learned")
     await switch(hass, "switch.glow_pilot_gang")
     await setstate(hass, "binary_sensor.gang_motion", "on")
-    assert calls[-1].data["brightness_pct"] == 10  # 22:15 is night here (learned window): the night light
+    assert calls[-1].data["brightness_pct"] == 5  # 22:15 is night here (learned window): the automation's 5 %
     await hass.services.async_call("glow_pilot", "set_night", {"start": "23:30", "end": "05:00"}, blocking=True)
     attrs = hass.states.get("switch.glow_pilot_gang").attributes
     assert (attrs["night_start"], attrs["night_source"]) == ("23:30", "set for the house")

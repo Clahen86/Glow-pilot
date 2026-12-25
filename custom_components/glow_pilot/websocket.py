@@ -39,7 +39,8 @@ def rooms(hass: HomeAssistant, engine: Engine, area_id: str | None = None) -> li
 
 @callback
 def async_setup(hass: HomeAssistant) -> None:
-    for cmd in (ws_rooms, ws_set_mood, ws_save_mood, ws_delete_mood, ws_room, ws_panel, ws_switch_over, ws_mood_lamps):
+    for cmd in (ws_rooms, ws_set_mood, ws_save_mood, ws_delete_mood, ws_room, ws_panel, ws_switch_over, ws_mood_lamps,
+                ws_takeover):
         websocket_api.async_register_command(hass, cmd)
 
 
@@ -157,3 +158,40 @@ async def ws_mood_lamps(hass, connection, msg) -> None:
         connection.send_error(msg["id"], "invalid", str(err))
         return
     connection.send_result(msg["id"], {"room": rooms(hass, engine, msg["area_id"])[0]})
+
+
+# ---------- taking over: back to shadow, deleting the old automations later, suggestions ----------
+
+TAKEOVER_ACTIONS = ("take_back", "delete", "snooze", "restore", "apply", "undo", "dismiss")
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/takeover", vol.Required("area_id"): str,
+    vol.Required("action"): vol.In(TAKEOVER_ACTIONS), vol.Optional("key"): str, vol.Optional("automation_id"): str})
+@websocket_api.async_response
+async def ws_takeover(hass, connection, msg) -> None:
+    """take_back: shadow again and the paused automations on; delete ("Slet") / snooze ("Vent") / restore
+    ("Gendan") the old automations; apply / undo / dismiss a suggestion (key)."""
+    if not (engine := _engine(hass)):
+        connection.send_error(msg["id"], "not_loaded", "Glow Pilot is not loaded")
+        return
+    t, a_id, action = engine.takeover, msg["area_id"], msg["action"]
+    try:
+        result: object = None
+        if action == "take_back":
+            result = await t.async_take_back(a_id)
+        elif action == "delete":
+            result = await t.async_delete(a_id)
+        elif action == "snooze":
+            await t.async_snooze(a_id)
+        elif action == "restore":
+            result = await t.async_restore(a_id, msg.get("automation_id"))
+        elif action in ("apply", "undo", "dismiss"):
+            if not msg.get("key"):
+                raise HomeAssistantError("key is needed")
+            await getattr(t, f"async_{action}")(a_id, msg["key"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"result": result, "panel": panel.payload(hass, engine, _entity_ids(hass, engine))})

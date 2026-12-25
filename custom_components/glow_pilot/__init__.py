@@ -71,6 +71,8 @@ VALUES_SCHEMA = vol.Schema({
     vol.Optional("humidity_hold_above"): vol.Any(None, _off_or_pct),
     vol.Optional("auto_on_lights"): vol.Any(None, vol.All(cv.ensure_list, [cv.entity_id])),
     vol.Optional("light_timeouts"): vol.Any(None, {cv.entity_id: vol.All(vol.Coerce(float), vol.Range(min=0, max=240))}),
+    # Glow Pilot's own ways switched on in the room: follow_day, daylight, night_light ([] = the owner's way)
+    vol.Optional("smart"): vol.Any(None, vol.All(cv.ensure_list, [vol.In(("follow_day", "daylight", "night_light"))])),
 })
 AREA_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string})
 WAKEUP_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string, vol.Optional("time"): vol.Any(None, cv.string),
@@ -186,7 +188,9 @@ async def _register_cards(hass: HomeAssistant) -> None:
 
     def version() -> str:
         # The file's time too, so browsers fetch the card again after a fix without a new version.
-        return f"{json.loads((folder / 'manifest.json').read_text())['version']}-{int(card.stat().st_mtime)}"
+        # (the panel's time too: a new panel with the card unchanged was kept by the browser)
+        newest = max(card.stat().st_mtime, (folder / "frontend" / "glow-pilot-panel.js").stat().st_mtime)
+        return f"{json.loads((folder / 'manifest.json').read_text())['version']}-{int(newest)}"
 
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(card), True)])
     add_extra_js_url(hass, f"{CARD_URL}?v={await hass.async_add_executor_job(version)}")

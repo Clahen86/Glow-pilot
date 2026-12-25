@@ -6,6 +6,13 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.11.0 – 2026-12-25
+- Takes over your own light automations as they are: the same lamps, sensors, brightness by day and night, colours, times (TV evening, good night), buttons and wheels, lamps on plugs and the machine and price colours - nothing changes when you switch
+- "Ready to take over" per room once Glow Pilot does what your automations do: one tap pauses them. After 14 days it offers to delete them (Delete or Wait) - a deleted one can be restored. Automations in YAML files are listed, never edited
+- Suggestions with one tap, reversible: follow the day, use the daylight, night light, and "you often turn it up here - set it to X %?"
+- Signals work without Appliance Watch or Energy Pilot: from your automation's own power sensor and any price sensor. Signals learned from an automation light only its own lamp
+- Each room's page gathered in clear sections - status, lamps, motion, brightness, times, buttons, signals, moods, suggestions - each saying what it does and with "Change" right there
+
 ## 0.10.0 – 2026-12-24
 - Weekdays and the weekend can have their own night: learned from automations that tell them apart, or set in the panel (the weekend's start on Friday and Saturday evening, its end on Saturday and Sunday morning)
 - Evening light: from a time of day motion gives a dim colour (red 1 % for the children), and the room can go dark at a set time – weekdays and weekend each their own. Learned from your automation or switched on in the panel

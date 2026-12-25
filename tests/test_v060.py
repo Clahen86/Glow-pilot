@@ -200,7 +200,7 @@ async def test_panel_payload(hass, gp, hass_ws_client, freezer):
     caps = {x["entity_id"]: x for x in stue["lights"]}
     assert caps["light.loft"]["caps"] == ["onoff"] and caps["light.bordlampe"]["signal_lamp"]
     bad = rooms["badevaerelse"]
-    assert bad["learned"]["max_pct"] == 100 and bad["learned"]["timeout_min"] == 10  # brightness isn't copied
+    assert bad["learned"]["max_pct"] == 80 and bad["learned"]["timeout_min"] == 10  # copied from the automation
     oscar = rooms["oscar_vaerelse"]
     assert oscar["bedtime"]["start"] == "22:30" and oscar["bedtime"]["enabled"]
     assert oscar["bedtime"]["from_entity"] == "automation.godnat"
@@ -214,7 +214,8 @@ async def test_panel_payload(hass, gp, hass_ws_client, freezer):
     assert rows["Badeværelse knap tænd/sluk"]["kinds"] == ["buttons"]
     assert rows["Blink alt lys røgalarm"]["covered"]  # the smoke alarm light is on by default
     assert rows["Tv aften Samlet"]["kinds"] == ["tv"]
-    assert "Freja LED" not in rows and "Stue termostat knap 3" not in rows  # no lights: not listed
+    assert "Stue termostat knap 3" not in rows  # no lights: not listed
+    assert rows["Freja LED"]["kinds"] == ["buttons"]  # a LED strip on a plug counts as a lamp
     assert {x["alias"] for x in bad["switch_over"]} == {"Bad lys bevægelse", "Badeværelse knap tænd/sluk"}
     # The shadow log: comparisons with agreement, kept over a restart.
     engine.comparisons["badevaerelse"] = __import__("collections").deque([
