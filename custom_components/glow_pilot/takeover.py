@@ -24,6 +24,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 from . import circadian
+from .const import COPY_SINCE
 
 if TYPE_CHECKING:
     from .discovery import Area
@@ -38,13 +39,30 @@ CORR_DIFF = 15  # … each this far from Glow Pilot's level
 UI_FILE = "automations.yaml"  # what Home Assistant's automation editor writes (its config API)
 
 
-def ready_agreement(comparisons: list[dict[str, Any]]) -> dict[str, Any]:
-    """Agreement over the comparisons that tell something: a light already on before the motion is left out."""
+def usable(c: dict[str, Any], fp: str | None = None) -> bool:
+    """A comparison that tells whether Glow Pilot does what the owner's automation does now.
+
+    Left out: a light already on before the motion; Glow Pilot leaving it off while somebody switched it on by
+    hand (nobody's automation did); a signal on entry logged in place of the motion (before 0.12.0); one made
+    before the room was set as it is now (fp), and from before Glow Pilot copied automations at all."""
+    if c.get("actual_by") == "already on":
+        return False
+    if c.get("proposed") == "skip" and c.get("actual_by") == "manual":
+        return False
+    if c.get("proposed") == "signal":
+        return False
+    if "fp" in c:
+        return fp is None or c["fp"] == fp
+    return not c.get("time") or str(c["time"]) >= COPY_SINCE
+
+
+def ready_agreement(comparisons: list[dict[str, Any]], fp: str | None = None) -> dict[str, Any]:
+    """Agreement over the comparisons that tell something (see usable)."""
     from .panel import agrees
 
-    usable = [c for c in comparisons if c.get("actual_by") != "already on"]
-    n = len(usable)
-    same = sum(1 for c in usable if agrees(c))
+    counted = [c for c in comparisons if usable(c, fp)]
+    n = len(counted)
+    same = sum(1 for c in counted if agrees(c))
     pct = round(same * 100 / n) if n else None
     return {"n": n, "agree": same, "pct": pct, "ready": n >= READY_MIN and (pct or 0) >= READY_PCT}
 
@@ -77,7 +95,8 @@ class TakeOver:
     # ---------- taking over ----------
 
     def readiness(self, area_id: str) -> dict[str, Any]:
-        return ready_agreement(list(self.e.comparisons.get(area_id, ())))
+        area = self.e.disc.areas.get(area_id)
+        return ready_agreement(list(self.e.comparisons.get(area_id, ())), self.e.behaviour_fp(area) if area else None)
 
     async def async_take_over(self, area_id: str, now: datetime | None = None) -> list[str]:
         """Control mode, and the owner's automations it covers paused (turned off), remembered for "Tag tilbage"."""

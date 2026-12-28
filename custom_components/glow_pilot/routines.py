@@ -249,11 +249,16 @@ class Routines:
         if now_on and not was:
             if cancel := self._tv_off.pop(area_id, None):
                 cancel()
-                return  # back on within 2 min: still the same film
+                return  # back on within the wait: still the same film
             self._tv_start(area, eid)
         elif was and not now_on and area_id in self.film:
+            # the owner's own wait (set per room in the panel), else 2 minutes
+            wait = self.e.value(area, "tv_off_min")
+            wait_s = float(wait) * 60 if isinstance(wait, (int, float)) else TV_OFF_AFTER_S
             self._tv_off[area_id] = async_call_later(
-                self.hass, TV_OFF_AFTER_S, callback(lambda _now, a=area_id, m=eid: self._tv_end(a, m)))
+                self.hass, wait_s, callback(lambda _now, a=area_id, m=eid: self._tv_end(a, m)))
+        elif was and not now_on:
+            self.e.tv_went_off(area)
 
     def _tv_start(self, area: Area, tv: str) -> None:
         now = dt_util.now()

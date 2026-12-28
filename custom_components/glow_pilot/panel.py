@@ -253,7 +253,7 @@ def _room(engine: Engine, area: Area, language: str, ids: dict[str, str], migr: 
         "control": engine.is_control(a_id),
         "buttons": {"available": a_id in engine.buttons.areas(), "on": a_id in engine.buttons.enabled,
                     "entity": ids.get(f"{a_id}_buttons")},
-        "signals": {"available": a_id in engine.signals.lamps, "on": a_id in engine.signals.enabled,
+        "signals": {"available": engine.signals.has_switch(a_id), "on": a_id in engine.signals.enabled,
                     "entity": ids.get(f"{a_id}_signals"), "lamp": lamp,
                     "lamp_set": a_id in engine.signals.manual},
         "light_test": {"result": engine.light_tests.get(a_id), "running": engine.testing.get(a_id),

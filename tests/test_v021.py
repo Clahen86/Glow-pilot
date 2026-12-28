@@ -179,7 +179,7 @@ async def test_shadow_compares_with_the_owners_automation(hass, shadow, freezer)
     assert d.attributes["actual_brightness_pct"] == 100 and d.attributes["actual_kelvin"] == 3000
     assert d.attributes["actual_by"] == "automation"
     assert d.attributes["compare"] == f"automation: 100 %, 3000 K · Glow Pilot: {pct} %, 4000 K"
-    assert d.attributes["comparisons"] == [{
+    assert [{k: v for k, v in c.items() if k != "fp"} for c in d.attributes["comparisons"]] == [{
         "time": d.attributes["time"], "trigger": "binary_sensor.hall_motion", "proposed": "turn_on", "pct": pct, "k": 4000,
         "actual_by": "automation", "actual_pct": 100, "actual_k": 3000}]
     assert not calls["on"]

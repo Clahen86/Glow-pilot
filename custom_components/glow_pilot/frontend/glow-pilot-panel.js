@@ -75,6 +75,8 @@ const TEXT = {
       nLamps: (n) => `${n} lamp${n === 1 ? "" : "s"}`, autoOn: (l) => `motion turns on ${l}`, noAuto: "motion turns nothing on",
       lampOff: (l, m) => `${l} off after ${m}`,
       offAfter: (m) => `Lights go off ${m} after the last motion`, offAny: (x) => `Lights go off ${x}`, offNow: "Lights go off as soon as motion stops", offOn: (m, s) => `${m} after ${s}`, or: " or ",
+      modeOff: "Motion only switches off here", modeNothing: "Motion does nothing here", tvHold: "stays on while the TV is on",
+      tvOff: (m) => `off ${m} after the TV`, noOn: (a, b) => `nothing switches on ${a}–${b}`,
       luxBelow: (l) => `only when darker than ${l} lx`, sunBelow: (d) => `only when the sun is below ${d}°`,
       warn: (p, s) => `dims to ${p} % for ${s} s before off`, humid: (h) => `stays on above ${h} % humidity`, hold: (m) => `a light set by hand is left alone for ${m}`,
       sensors: (l) => `Sensors: ${l}`,
@@ -134,7 +136,14 @@ const TEXT = {
     resetAll: "Reset all", saved: "Saved", followsSun: "follows the sun", offV: "off", onV: "on", noneV: "none",
     v: { timeout_min: "Off after", lux_below: "Switches on below", max_pct: "Max brightness", day_pct: "Day brightness",
       night_pct: "Night light", min_pct: "Lowest brightness", warn: "Dims before off", humidity_hold_above: "Stays on while humid",
-      auto_on_lights: "Motion switches on" },
+      auto_on_lights: "Motion switches on", motion_mode: "Motion", tv_off_min: "Off after the TV", tv_hold: "On while the TV is on",
+      no_on: "No switching on" },
+    mm: { on_off: "On and off", off_only: "Only off", nothing: "Nothing" },
+    mmHint: { on_off: "Motion switches the lights on, and off when nobody has been here a while.",
+      off_only: "You switch the lights on yourself – they go off when nobody has been here a while.",
+      nothing: "Motion switches nothing on or off in this room." },
+    tvHoldHint: "Sitting still in front of the TV doesn't switch the lights off.", tvOffHint: "After the TV is switched off, the lights go off this much later – unless somebody moves.",
+    noOnHint: "Motion switches nothing on in these hours – it still switches off.", noOnNone: "Motion may switch on at any time.",
     warnHint: (p) => `${p} % for 10 s, then off`, humHint: (s) => `While ${s} is at or above`, lampLuxInfo: (x) => `The lamps add ≈ ${x} lx to the sensor`,
     ltName: "Light and sensor", ltHint: "Switches the lights off, then to 50 and 100 %, and reads the sensor each time, so Glow Pilot knows how much of the lamps your sensor sees. Run it when it's dark outside. Many sensors only report every 5 minutes, so it can take up to 20 minutes – the lights are put back afterwards.",
     ltRun: "Test light and sensor", ltAgain: "Test again", ltRunning: (i, n, p) => `Testing… step ${i} of ${n}${p ? ` (${p} %)` : " (off)"}`, ltWalk: "Walk past the sensor now – many only measure when they notice movement.",
@@ -204,6 +213,8 @@ const TEXT = {
       nLamps: (n) => `${n} ${n === 1 ? "lampe" : "lamper"}`, autoOn: (l) => `bevægelse tænder ${l}`, noAuto: "bevægelse tænder intet",
       lampOff: (l, m) => `${l} slukker efter ${m}`,
       offAfter: (m) => `Lyset slukker ${m} efter sidste bevægelse`, offAny: (x) => `Lyset slukker ${x}`, offNow: "Lyset slukker, så snart bevægelsen stopper", offOn: (m, s) => `${m} på ${s}`, or: " eller ",
+      modeOff: "Bevægelse slukker kun her", modeNothing: "Bevægelse gør ingenting her", tvHold: "bliver tændt mens TV'et er tændt",
+      tvOff: (m) => `slukker ${m} efter TV'et`, noOn: (a, b) => `tænder intet ${a}–${b}`,
       luxBelow: (l) => `kun når der er mørkere end ${l} lx`, sunBelow: (d) => `kun når solen står under ${String(d).replace(".", ",")}°`,
       warn: (p, s) => `dæmper til ${p} % i ${String(s).replace(".", ",")} s før sluk`, humid: (h) => `bliver tændt over ${h} % fugt`, hold: (m) => `lys sat i hånden får lov at være i ${m}`,
       sensors: (l) => `Følere: ${l}`,
@@ -263,7 +274,14 @@ const TEXT = {
     resetAll: "Nulstil alle", saved: "Gemt", followsSun: "følger solen", offV: "fra", onV: "til", noneV: "ingen",
     v: { timeout_min: "Slukker efter", lux_below: "Tænder kun under", max_pct: "Maks lysstyrke", day_pct: "Dag-lysstyrke",
       night_pct: "Natlys", min_pct: "Laveste lysstyrke", warn: "Dæmper før sluk", humidity_hold_above: "Bliver tændt ved fugt",
-      auto_on_lights: "Bevægelse tænder" },
+      auto_on_lights: "Bevægelse tænder", motion_mode: "Bevægelse", tv_off_min: "Slukker efter TV", tv_hold: "Tændt mens TV'et er tændt",
+      no_on: "Ingen tænding" },
+    mm: { on_off: "Tænd og sluk", off_only: "Kun sluk", nothing: "Ingenting" },
+    mmHint: { on_off: "Bevægelse tænder lyset, og slukker det, når ingen har været her et stykke tid.",
+      off_only: "Du tænder selv lyset – det slukker, når ingen har været her et stykke tid.",
+      nothing: "Bevægelse tænder og slukker intet i dette rum." },
+    tvHoldHint: "Sidder man stille foran TV'et, slukker lyset ikke.", tvOffHint: "Når TV'et slukkes, slukker lyset så meget senere – med mindre nogen bevæger sig.",
+    noOnHint: "Bevægelse tænder intet i dette tidsrum – den slukker stadig.", noOnNone: "Bevægelse må tænde når som helst.",
     warnHint: (p) => `${p} % i 10 s, så slukket`, humHint: (s) => `Mens ${s} er på eller over`, lampLuxInfo: (x) => `Lamperne giver ≈ ${x} lx på føleren`,
     ltName: "Lys og sensor", ltHint: "Slukker lyset, tænder det på 50 og 100 % og aflæser sensoren hver gang, så Glow Pilot ved, hvor meget din sensor ser af lamperne. Kør den, når det er mørkt udenfor. Mange sensorer melder kun hvert 5. minut, så den kan tage op til 20 minutter – lyset sættes tilbage bagefter.",
     ltRun: "Test lys og sensor", ltAgain: "Test igen", ltRunning: (i, n, p) => `Tester… trin ${i} af ${n}${p ? ` (${p} %)` : " (slukket)"}`, ltWalk: "Gå forbi sensoren nu – mange måler kun, når de mærker bevægelse.",
@@ -308,6 +326,12 @@ const KIND_ICON = {
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const AMBER = [255, 176, 64];
 const OFF_GLOW = [150, 120, 110];
+
+/** Hours (20.5) as "20:30". */
+function hhmm(h) {
+  const m = Math.round(Number(h) * 60) % (24 * 60);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -1108,15 +1132,21 @@ class GlowPilotPanel extends HTMLElement {
     const auto = val("auto_on_lights") || [];
     const lt = val("light_timeouts") || {};
     const lampBits = [rp.nLamps(r.lights.length)];
-    lampBits.push(auto.length ? rp.autoOn(this._names(r, auto).join(", ")) : rp.noAuto);
+    lampBits.push(auto.length && (val("motion_mode") || "on_off") === "on_off" ? rp.autoOn(this._names(r, auto).join(", ")) : rp.noAuto);
     for (const [e, m] of Object.entries(lt)) lampBits.push(rp.lampOff(this._names(r, [e])[0], fmtMin(m)));
     out.push(this._section(r, "lamps", "mdi:lightbulb-group-outline", rp.s.lamps, esc(lampBits.join(" · ")),
       this._src(srcOf("auto_on_lights", "light_timeouts")), `${S.autoOn || ""}${S.lampTimes || ""}<div class="sec">${esc(t.lights)}</div>${x.lights}`));
     // 3 Bevægelse
     const mv = [];
     const so = Object.entries(cp.sensor_off || {});
-    mv.push(so.length ? rp.offAny(so.map(([e, m]) => rp.offOn(fmtMin(m), this._name(e) || e)).join(rp.or))
+    const mode = val("motion_mode") || "on_off";
+    if (mode === "off_only") mv.push(rp.modeOff);
+    if (mode === "nothing") mv.push(rp.modeNothing);
+    else mv.push(so.length ? rp.offAny(so.map(([e, m]) => rp.offOn(fmtMin(m), this._name(e) || e)).join(rp.or))
       : val("timeout_min") ? rp.offAfter(fmtMin(val("timeout_min"))) : rp.offNow);
+    const nw = (val("no_on") || [])[0];
+    if (mode === "on_off" && nw) mv.push(rp.noOn(hhmm(nw[0]), hhmm(nw[1])));
+    if (mode !== "nothing" && (r.tv || []).length && val("tv_hold")) mv.push(rp.tvHold, rp.tvOff(fmtMin(val("tv_off_min"))));
     if ((r.learned.lux_sensors || []).length && val("lux_below") != null) mv.push(rp.luxBelow(Math.round(val("lux_below"))));
     if (cp.sun_below != null) mv.push(rp.sunBelow(cp.sun_below));
     if (val("warn")) mv.push(rp.warn(r.learned.warn_dim?.brightness_pct ?? 5, cp.warn_s ?? 10));
@@ -1124,8 +1154,8 @@ class GlowPilotPanel extends HTMLElement {
     if (cp.manual_hold) mv.push(rp.hold(fmtMin(cp.manual_hold)));
     const sensors = (r.learned.motion_sensors || []).map((e) => this._name(e) || e);
     out.push(this._section(r, "motion", "mdi:motion-sensor", rp.s.motion, esc(mv.join(" · ")),
-      this._src([...srcOf("timeout_min", "lux_below", "warn", "humidity_hold_above"), ...(cp.sensor_off && so.length || cp.sun_below != null || cp.manual_hold_learned ? ["learned"] : [])]),
-      `<div class="hint">${esc(rp.sensors(sensors.join(", ") || "–"))}</div>${S.timeout || ""}${S.lux || ""}${S.warn || ""}${S.hum || ""}`));
+      this._src([...srcOf("motion_mode", "timeout_min", "no_on", "lux_below", "warn", "humidity_hold_above"), ...(cp.sensor_off && so.length || cp.sun_below != null || cp.manual_hold_learned ? ["learned"] : [])]),
+      `<div class="hint">${esc(rp.sensors(sensors.join(", ") || "–"))}</div>${S.mode || ""}${S.timeout || ""}${S.noOn || ""}${S.tv || ""}${S.lux || ""}${S.warn || ""}${S.hum || ""}`));
     // 4 Lysstyrke og farve
     let lv;
     if (!smart.includes("follow_day") && cp.copied) {
@@ -1308,7 +1338,10 @@ class GlowPilotPanel extends HTMLElement {
   _fmt(key, v, r) {
     const t = this.t;
     const num = (x) => (this.t === TEXT.da ? String(x).replace(".", ",") : String(x));
-    if (key === "timeout_min") return t.minutes(v);
+    if (key === "timeout_min" || key === "tv_off_min") return t.minutes(num(v));
+    if (key === "motion_mode") return t.mm[v] || v;
+    if (key === "tv_hold") return v ? t.onV : t.offV;
+    if (key === "no_on") return v && v.length ? v.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(", ") : t.noneV;
     if (key === "lux_below") return `${num(Math.round(v))} lx`;
     if (key === "day_pct" && v == null) return t.followsSun;
     if (key === "warn") return v ? t.onV : t.offV;
@@ -1382,14 +1415,33 @@ class GlowPilotPanel extends HTMLElement {
             <span class="sv">${esc(own ? t.minutes(m) : t.asRoom)}</span>
             <button data-lt="${esc(x.entity_id)}" data-d="1" data-area="${a}" aria-label="${esc(t.more)}" ${own && m >= 120 ? "disabled" : ""}><ha-icon icon="mdi:plus"></ha-icon></button></span></div>`;
         }).join("")}${this._vsub(r, "light_timeouts")}</div>` : "";
+    // What motion does here: on and off / only off / nothing, the room's off time right under it
+    const mode = V.motion_mode?.value || "on_off";
+    const modeRow = V.motion_mode ? `<div class="vf"><div class="vn">${esc(t.v.motion_mode)}</div>
+        <div class="mchips">${["on_off", "off_only", "nothing"].map((k) => `<button class="mchip ${mode === k ? "on" : ""}" data-vmode="${k}" data-area="${a}" aria-pressed="${mode === k}">${esc(t.mm[k])}</button>`).join("")}</div>
+        <div class="vsub">${esc(t.mmHint[mode])}</div>${this._vsub(r, "motion_mode")}</div>` : "";
+    // Hours motion switches nothing on (the owner's automation's, or own)
+    const noOn = V.no_on?.value || [];
+    const w0 = noOn[0];
+    const noOnRow = V.no_on ? `<div class="vf"><div class="vf line" style="padding:0;border:0"><div class="vt"><div class="vn">${esc(t.v.no_on)}</div>
+        <div class="vsub">${esc(w0 ? t.noOnHint : t.noOnNone)}</div></div>
+        <button class="switch ${w0 ? "on" : ""}" role="switch" aria-checked="${!!w0}" aria-label="${esc(t.v.no_on)}" data-noon-toggle="1" data-area="${a}"></button></div>
+        ${w0 ? `<div class="ctrl"><span class="tp"><span class="lbl">${esc(t.from)}</span><input type="time" data-noon="start" data-area="${a}" value="${esc(hhmm(w0[0]))}" aria-label="${esc(t.v.no_on)} ${esc(t.from)}"></span>
+          <span class="tp"><span class="lbl">${esc(t.to)}</span><input type="time" data-noon="end" data-area="${a}" value="${esc(hhmm(w0[1]))}" aria-label="${esc(t.v.no_on)} ${esc(t.to)}"></span></div>` : ""}
+        ${this._vsub(r, "no_on")}</div>` : "";
+    // A room with a TV: lights kept on while it is on, and how long after it is off they go off
+    const tvRows = (r.tv || []).length && V.tv_hold ? `${toggle("tv_hold", !!V.tv_hold.value, t.tvHoldHint)}
+        ${V.tv_hold.value ? `<div class="vf line"><div class="vt"><div class="vn">${esc(t.v.tv_off_min)}</div><div class="vsub">${esc(t.tvOffHint)}</div>${this._vsub(r, "tv_off_min")}</div>
+        ${stepper("tv_off_min", V.tv_off_min.value, 0, 120)}</div>` : ""}` : "";
     // The room page puts each piece in its own section (Lamper, Bevægelse, Lysstyrke)
     return {
-      timeout: stepRow("timeout_min", 1, 120), lampTimes,
+      mode: modeRow, noOn: mode === "on_off" ? noOnRow : "", tv: mode !== "nothing" ? tvRows : "",
+      timeout: mode !== "nothing" ? stepRow("timeout_min", 1, 120) : "", lampTimes: mode !== "nothing" ? lampTimes : "",
       lux: hasLux ? stepRow("lux_below", 5, 1000) + this._lightTest(r) : "",
       levels: `${slider("max_pct")}${slider("day_pct")}${slider("min_pct")}${slider("night_pct")}`,
       warn: toggle("warn", !!V.warn.value, V.warn.value ? t.warnHint(warnPct) : ""),
       hum: hum.length || V.humidity_hold_above.learned != null ? toggle("humidity_hold_above", humOn, "", humExtra) : "",
-      autoOn: `<div class="vf"><div class="vn">${esc(t.v.auto_on_lights)}</div>${checks}${this._vsub(r, "auto_on_lights")}</div>`,
+      autoOn: mode === "on_off" ? `<div class="vf"><div class="vn">${esc(t.v.auto_on_lights)}</div>${checks}${this._vsub(r, "auto_on_lights")}</div>` : "",
       foot: anyOwn || lamp ? `<div class="vfoot"><span class="lbl">${esc(lamp)}</span>${anyOwn ? `<button class="btn sm" data-act="vreset-all" data-area="${a}"><ha-icon icon="mdi:restore"></ha-icon>${esc(t.resetAll)}</button>` : ""}</div>` : "",
     };
   }
@@ -1469,6 +1521,11 @@ class GlowPilotPanel extends HTMLElement {
   }
 
   _stepValue(key, cur, dir) {
+    if (key === "tv_off_min") {
+      const steps = [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120];
+      const next = dir > 0 ? steps.find((x) => x > cur) : [...steps].reverse().find((x) => x < cur);
+      return next ?? cur;
+    }
     if (key === "timeout_min") {
       const step = cur < 5 || (cur === 5 && dir < 0) ? 0.5 : cur < 30 || (cur === 30 && dir < 0) ? 1 : 5;
       return Math.max(1, Math.min(120, Math.round((cur + dir * step) / step) * step));
@@ -1863,13 +1920,27 @@ class GlowPilotPanel extends HTMLElement {
       this._queueValue(r.area_id, key, this._stepValue(key, cur, Number(vstep.dataset.d)));
       return;
     }
+    const vmode = el("[data-vmode]");
+    if (vmode) {
+      this._queueValue(vmode.dataset.area, "motion_mode", vmode.dataset.vmode);
+      return;
+    }
+    const noonT = el("[data-noon-toggle]");
+    if (noonT) {
+      const r = this._room(noonT.dataset.area);
+      const v = r?.values?.no_on;
+      if (!v) return;
+      const on = (v.value || []).length > 0;
+      this._queueValue(r.area_id, "no_on", on ? [] : ((v.learned || [])[0] ? [v.learned[0]] : [[23, 6]]));
+      return;
+    }
     const vtog = el("[data-vtoggle]");
     if (vtog) {
       const key = vtog.dataset.vtoggle;
       const r = this._room(vtog.dataset.area);
       const v = r?.values?.[key];
       if (!v) return;
-      if (key === "warn") this._queueValue(r.area_id, key, !v.value);
+      if (key === "warn" || key === "tv_hold") this._queueValue(r.area_id, key, !v.value);
       else {
         const on = v.value !== false && v.value != null;
         this._queueValue(r.area_id, key, on ? false : (v.learned || 70));
@@ -2106,6 +2177,13 @@ class GlowPilotPanel extends HTMLElement {
     const ds = x.dataset || {};
     if (ds.vrange) {
       this._dragging = false;
+      return;
+    }
+    if (ds.noon) {
+      const ins = [...this.shadowRoot.querySelectorAll(`[data-noon][data-area="${CSS.escape(ds.area)}"]`)];
+      const h = (k) => { const v = ins.find((i) => i.dataset.noon === k)?.value || ""; const [a, b] = v.split(":").map(Number); return a + (b || 0) / 60; };
+      const s0 = h("start"), e0 = h("end");
+      if (Number.isFinite(s0) && Number.isFinite(e0) && s0 !== e0) this._blurThen(x, () => this._queueValue(ds.area, "no_on", [[s0, e0]]));
       return;
     }
     if (ds.vlight) {

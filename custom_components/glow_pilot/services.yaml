@@ -312,6 +312,32 @@ set_room_values:
             - follow_day
             - daylight
             - night_light
+    motion_mode:
+      required: false
+      selector:
+        select:
+          options:
+            - on_off
+            - off_only
+            - nothing
+    tv_off_min:
+      required: false
+      example: 2
+      selector:
+        number:
+          min: 0
+          max: 240
+          step: 0.5
+          unit_of_measurement: min
+    tv_hold:
+      required: false
+      selector:
+        boolean:
+    no_on:
+      required: false
+      example: '[["23:00", "06:00"]]'
+      selector:
+        object:
 reset_room_values:
   fields:
     area_id:

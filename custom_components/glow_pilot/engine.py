@@ -51,12 +51,14 @@ from .const import (
     LUX_ON_BELOW,
     LUX_SAMPLE_MAX_AGE_MIN,
     MANUAL_HOLD_MIN,
+    MOTION_MODES,
     OWN_ECHO_SECONDS,
     SIGNAL_NEW_AREAS,
     SIGNAL_UPDATE,
     STORE_KEY,
     STORE_VERSION,
     TIMEOUT_MIN,
+    TV_OFF_MIN,
     WARN_PCT,
     WARN_SECONDS,
 )
@@ -67,7 +69,11 @@ AUTO_STEP_PCT = 8  # the Automatic mood moves brightness at most this much per d
 ROOM_TYPES = (HALLWAY, BATHROOM, LIVING, KITCHEN, BEDROOM, KIDS, OTHER)
 # Per-room values the owner can set in the panel (glow_pilot.set_room_values): own > learned > default.
 VALUE_KEYS = ("timeout_min", "max_pct", "day_pct", "night_pct", "lux_below", "min_pct", "warn",
-              "humidity_hold_above", "auto_on_lights", "light_timeouts", "smart")
+              "humidity_hold_above", "auto_on_lights", "light_timeouts", "smart",
+              # what motion does here (on_off, off_only, nothing); the TV room: off this long after the TV and
+              # kept on while it is on; hours motion switches nothing on ([[start, end]], [] = none)
+              "motion_mode", "tv_off_min", "tv_hold", "no_on")
+TV_IS_ON = ("on", "playing", "buffering")  # a TV in these states is being watched (paused: somebody may have left)
 # Glow Pilot's own ways, each switched on per room (a one-tap suggestion where the owner's automation ran it):
 # follow the day (brightness and colour with the sun), use daylight (lamps give only what daylight lacks) and the
 # night light (warm and low at night). A room with an automation of the owner's starts without them: as before.
@@ -87,6 +93,30 @@ COLOUR_KEYS = {"rgb_color", "rgbw_color", "rgbww_color", "hs_color", "xy_color",
 def effect_on(attrs: Any) -> bool:
     e = (attrs or {}).get("effect")
     return e is not None and str(e).strip().lower() not in NO_EFFECT and bool((attrs or {}).get("effect_list"))
+
+
+def _hours_pair(w: Any) -> list[float]:
+    """[start, end] in hours from [20, 6.5] or ["20:00", "06:30"] (a window crossing midnight is fine)."""
+    if not isinstance(w, (list, tuple)) or len(w) != 2:
+        raise ServiceValidationError("A time window is [start, end]")
+    out = []
+    for x in w:
+        if isinstance(x, str) and ":" in x:
+            h, _, m = x.partition(":")
+            try:
+                x = int(h) + int(m[:2]) / 60
+            except ValueError as err:
+                raise ServiceValidationError(f"Not a time: {x!r}") from err
+        try:
+            x = float(x)
+        except (TypeError, ValueError) as err:
+            raise ServiceValidationError(f"Not a time: {x!r}") from err
+        if not 0 <= x <= 24:
+            raise ServiceValidationError(f"Not a time: {x!r}")
+        out.append(round(x % 24, 4))
+    if out[0] == out[1]:
+        raise ServiceValidationError("The window starts and ends at the same time")
+    return out
 
 
 @dataclass
@@ -112,6 +142,8 @@ class Engine:
         self.control: set[str] = set()  # area ids in control mode; everything else is shadow
         self.lights: dict[str, LightRT] = {}
         self.decisions: dict[str, dict[str, Any]] = {}
+        # area -> the last decision on motion (a signal shown on entry doesn't replace it): what is compared
+        self._motion_decision: dict[str, dict[str, Any]] = {}
         self.counts: dict[str, int] = {}
         self._dark: dict[str, bool] = {}
         self._timers: dict[str, Callable[[], None]] = {}
@@ -266,7 +298,9 @@ class Engine:
             lambda e: e in humidity_ids or importer.name_is_humidity(e),
         )
         self.imported.source = source
-        self.extra = learn.learn(configs)
+        # Buttons from a blueprint are read from its inputs (button1_single …), not from the filled-in automation
+        bp_configs = importer.loaded_automations(self.hass, blueprints=True) if source != "yaml" else configs
+        self.extra = learn.learn(bp_configs or configs)
         self._room_types()
         self.signals.refresh()
         self._index()
@@ -411,7 +445,11 @@ class Engine:
         acts on the lights an old automation linked it to, e.g. a stair light that also follows the hall below.
         """
         learned = self.learned(area)
-        own = set(area.motion) | {m for m in learned.motion if self.disc.area_of.get(m) in (None, area.area_id)}
+        theirs = {m for m in learned.motion if self.disc.area_of.get(m) in (None, area.area_id)}
+        # Copying the owner's automations: their sensors only (a room's raw radar beside their presence template
+        # would switch on where their automation doesn't). Glow Pilot's own way: every sensor in the room.
+        copying = theirs and self.copied(area) and "follow_day" not in self.smart(area)
+        own = theirs if copying else set(area.motion) | theirs
         linked: set[str] = set()
         for target, sensors in learned.links.items():
             if light == target or light in self.disc.groups.get(target, ()):
@@ -433,7 +471,36 @@ class Engine:
         Set by the owner, else what their motion automations switch on, else: living rooms none (by hand),
         other rooms every light.
         """
+        if self.motion_mode(area) != "on_off":
+            return []
         return self.value(area, "auto_on_lights")
+
+    def motion_mode(self, area: Area) -> str:
+        """on_off: motion switches on and off; off_only: only off (on by hand); nothing: motion does nothing."""
+        own = self._own_value(area, "motion_mode")
+        if own is None and self._own_value(area, "auto_on_lights"):
+            return "on_off"  # the owner picked lamps for motion to switch on: that wins over a learned "only off"
+        mode = own if own is not None else self.value(area, "motion_mode")
+        return mode if mode in MOTION_MODES else "on_off"
+
+    def tv_on(self, area: Area) -> str | None:
+        """A TV in the room that is on (being watched): the TV, else None."""
+        return next((m for m, a in self.routines.tvs.items() if a == area.area_id
+                     and (st := self.hass.states.get(m)) and st.state in TV_IS_ON), None)
+
+    def behaviour_fp(self, area: Area) -> str:
+        """A short fingerprint of what Glow Pilot does on motion here: a shadow comparison only counts towards
+        "ready to take over" while the room is still set the way it was when it was made."""
+        import hashlib
+        import json
+
+        lr = self.learned(area)
+        data = {k: self.value(area, k) for k in VALUE_KEYS}
+        data.update({"copied": self.copied(area), "night": list(self.night_of(area)), "sun": lr.sun_below,
+                     "lp": lr.light_pct, "lnp": lr.light_night_pct, "lk": lr.light_k, "lnk": lr.light_night_k,
+                     "lc": lr.light_colour, "tpl": lr.pct_template, "no": lr.no_on,
+                     "sensors": sorted({m for light in area.lights for m in self.sensors_for(area, light)})})
+        return hashlib.sha1(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:10]
 
     def auto_on(self, area: Area) -> bool:
         """Motion switches at least one light on."""
@@ -469,6 +536,11 @@ class Engine:
             "auto_on_lights": self._auto_on_learned(area),
             "light_timeouts": self._light_timeouts_learned(area),
             "smart": [] if self.copied(area) else None,
+            # an automation of the owner's switches the lights off by motion here, none switches them on
+            "motion_mode": "off_only" if (learned.timeout_min is not None or learned.sensor_off)
+            and not learned.auto_on else None,
+            "tv_off_min": None, "tv_hold": None,
+            "no_on": [[a, b] for a, b, _k in learned.no_on] or None,
         }
 
     def _light_timeouts_learned(self, area: Area) -> dict[str, float] | None:
@@ -493,6 +565,7 @@ class Engine:
             "auto_on_lights": [] if area.room == LIVING else list(area.lights),
             "light_timeouts": {},
             "smart": list(SMART),
+            "motion_mode": "on_off", "tv_off_min": TV_OFF_MIN, "tv_hold": True, "no_on": [],
         }
 
     def _own_value(self, area: Area, key: str) -> Any:
@@ -505,6 +578,8 @@ class Engine:
             return {light: float(m) for light, m in own[key].items() if light in area.lights}
         if key == "smart":
             return [x for x in SMART if x in (own[key] or [])]
+        if key == "no_on":
+            return [[float(a), float(b)] for a, b in own[key]]
         return own[key]
 
     def value(self, area: Area, key: str) -> Any:
@@ -595,6 +670,17 @@ class Engine:
                 if wrong := [x for x in val if x not in SMART]:
                     raise ServiceValidationError(f"Unknown: {', '.join(wrong)}")
                 val = [x for x in SMART if x in val]
+            elif key == "motion_mode":
+                if val not in MOTION_MODES:
+                    raise ServiceValidationError(f"Unknown motion mode {val!r}")
+            elif key == "tv_off_min":
+                val = float(val)
+                if not 0 <= val <= 240:
+                    raise ServiceValidationError("The TV wait is 0–240 minutes")
+            elif key == "tv_hold":
+                val = bool(val)
+            elif key == "no_on":
+                val = [_hours_pair(w) for w in val]
             own[key] = val
         if own:
             self.room_values[area_id] = own
@@ -754,6 +840,8 @@ class Engine:
     @callback
     def _maybe_start_timer(self, area: Area) -> None:
         self._cancel_timer(area.area_id)
+        if self.motion_mode(area) == "nothing":
+            return  # motion does nothing here: no off either
         if offs := self.learned(area).sensor_off:
             # off when any of the owner's sensors has been off its own time (radar 2 min, PIR 10 min)
             now, due = dt_util.utcnow(), []
@@ -775,6 +863,18 @@ class Engine:
         self._timers[area.area_id] = async_call_later(
             self.hass, timedelta(minutes=minutes), callback(lambda _now, a=area.area_id: self._timeout(a))
         )
+
+    @callback
+    def tv_went_off(self, area: Area) -> None:
+        """The TV went off: the lights it kept on go off the room's TV wait later, if nobody moves meanwhile."""
+        if self.motion_mode(area) == "nothing" or not self.value(area, "tv_hold") or self.tv_on(area):
+            return
+        if area.area_id not in self._empty_since:
+            return  # somebody is moving in the room: the normal countdown runs when they leave
+        self._cancel_timer(area.area_id)
+        wait = float(self.value(area, "tv_off_min") or 0)
+        self._timers[area.area_id] = async_call_later(
+            self.hass, timedelta(minutes=wait), callback(lambda _now, a=area.area_id: self._timeout(a)))
 
     def _cancel_timer(self, area_id: str) -> None:
         if cancel := self._timers.pop(area_id, None):
@@ -800,6 +900,8 @@ class Engine:
     def _timeout(self, area_id: str) -> None:
         self._timers.pop(area_id, None)
         if not (area := self.disc.areas.get(area_id)) or self.routines.alarm:
+            return
+        if self.motion_mode(area) == "nothing":
             return
         control = self.is_control(area_id)
         targets: list[str] = []
@@ -844,6 +946,14 @@ class Engine:
                 self._decide(area, playing, "hold", targets, reason)
             self._timers[area_id] = async_call_later(
                 self.hass, timedelta(minutes=minutes), callback(lambda _now, a=area_id: self._timeout(a)))
+            return
+        if self.value(area, "tv_hold") and (tv := self.tv_on(area)):
+            # sitting still in front of the TV: the sensor sees nobody, but somebody is there
+            reason = "the TV is on: stays on"
+            if (self.decisions.get(area_id) or {}).get("reason") != reason:
+                self._decide(area, tv, "hold", targets, reason)
+            self._timers[area_id] = async_call_later(
+                self.hass, timedelta(minutes=max(1.0, minutes)), callback(lambda _now, a=area_id: self._timeout(a)))
             return
         warn = self.warn_dim(area)
         reason = f"no motion for {minutes:g} min"
@@ -918,6 +1028,8 @@ class Engine:
             return
         if area.area_id in self.testing:
             return  # the light test runs the lights now
+        if self.motion_mode(area) == "nothing":
+            return  # the owner chose: motion does nothing in this room
         shadow = not self.is_control(area.area_id)
         since = dt_util.utcnow()
         watch = self._propose(area, trigger, shadow)
@@ -1016,7 +1128,7 @@ class Engine:
     def _compare_later(self, area: Area, lights: list[str], since: datetime) -> None:
         if cancel := self._cmp_timers.pop(area.area_id, None):
             cancel()
-        rec = self.decisions.get(area.area_id)
+        rec = self._motion_decision.get(area.area_id) or self.decisions.get(area.area_id)
         self._cmp_timers[area.area_id] = async_call_later(
             self.hass, COMPARE_SECONDS,
             callback(lambda _now, a=area.area_id: self._compare(a, rec, lights, since)))
@@ -1050,9 +1162,12 @@ class Engine:
         extra = {"proposed_brightness_pct": pct, "proposed_kelvin": kelvin, "actual_brightness_pct": actual_pct,
                  "actual_kelvin": actual_k, "actual_by": by, "compare": compare}
         rec.update(extra)
+        area = self.disc.areas.get(area_id)
         self.comparisons.setdefault(area_id, deque(maxlen=COMPARE_HISTORY)).append({
             "time": rec.get("time"), "trigger": rec.get("trigger"), "proposed": proposed, "pct": pct, "k": kelvin,
-            "actual_by": by, "actual_pct": actual_pct, "actual_k": actual_k})
+            "actual_by": by, "actual_pct": actual_pct, "actual_k": actual_k,
+            # how the room was set when this was proposed: a comparison counts only while it still is
+            **({"fp": self.behaviour_fp(area)} if area else {})})
         self.store.async_delay_save(self._store_data, 30)
         self._notify()
 
@@ -1153,10 +1268,14 @@ class Engine:
             return int(m.group(1)) if m else None
 
     def copy_blocked(self, area: Area, light: str, now: datetime) -> bool:
-        """The owner's automation doesn't switch this lamp on now ("not between 23 and 6")."""
+        """Motion doesn't switch this lamp on now: the owner's own hours set in the panel, else their automation's
+        ("not between 23 and 6", only while copying it)."""
+        hour = now.hour + now.minute / 60
+        own = self._own_value(area, "no_on")
+        if own is not None:
+            return any(importer.in_window(hour, (a, b, None), now.weekday()) for a, b in own)
         if "follow_day" in self.smart(area) or "night_light" in self.smart(area):
             return False
-        hour = now.hour + now.minute / 60
         return any(importer.in_window(hour, w, now.weekday()) for w in self.learned(area).no_on)
 
     def lamp_curve(self, area: Area) -> tuple[circadian.Curve | None, float]:
@@ -2008,6 +2127,8 @@ class Engine:
         rec = {"time": dt_util.now().isoformat(timespec="seconds"), "trigger": trigger, "action": action,
                "targets": targets, "reason": reason, "mode": mode, **extra}
         self.decisions[area.area_id] = rec
+        if action not in ("signal", "button"):
+            self._motion_decision[area.area_id] = rec
         self.counts[action] = self.counts.get(action, 0) + 1
         _LOGGER.debug("%s (%s): %s", area.name, mode, rec)
         self._notify()

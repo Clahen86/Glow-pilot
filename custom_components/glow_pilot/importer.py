@@ -62,14 +62,33 @@ def load_yaml_automations(config_dir: str) -> list[dict]:
     return [a for a in found if isinstance(a, dict)]
 
 
-def loaded_automations(hass: HomeAssistant) -> list[dict] | None:
-    """The configs the automation integration has loaded, or None when it isn't available."""
+def loaded_automations(hass: HomeAssistant, blueprints: bool = False) -> list[dict] | None:
+    """The configs the automation integration has loaded, or None when it isn't available.
+
+    An automation made from a blueprint is loaded with the blueprint filled in. blueprints=True gives it as the
+    owner wrote it instead (use_blueprint with its inputs: "button1_single: light.turn_on") - what the button
+    learning reads; the motion analysis reads the filled-in one."""
     component = hass.data.get("automation")
     entities = getattr(component, "entities", None)
     if entities is None:
         return None
-    configs = [e.raw_config for e in entities if isinstance(getattr(e, "raw_config", None), dict)]
+    configs = []
+    for e in entities:
+        bp = getattr(e, "_blueprint_inputs", None) if blueprints else None
+        cfg = bp if _button_blueprint(bp) else getattr(e, "raw_config", None)
+        if isinstance(cfg, dict):
+            configs.append(cfg)
     return configs or None
+
+
+def _button_blueprint(config: Any) -> bool:
+    """A blueprint for a button or a remote (inputs like button1_event, or remote_name / remote_device)."""
+    bp = config.get("use_blueprint") if isinstance(config, dict) else None
+    inp = bp.get("input") if isinstance(bp, dict) else None
+    if not isinstance(inp, dict):
+        return False
+    return any(re.fullmatch(r".+?_events?", str(k)) for k in inp) or any(
+        k in inp for k in ("remote_name", "remote_device", "remote"))
 
 
 # ---------- analysis ----------

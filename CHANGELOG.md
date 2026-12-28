@@ -6,6 +6,16 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.12.0 – 2026-12-28
+- Each room says what motion does: "On and off", "Only off" (you switch on yourself) or "Nothing" - learned from your automations (a room with only an off automation is "Only off"), changed in the room's Motion section with the off time right under it
+- TV rooms: the lights stay on while the TV is on, even if you sit still, and go off a set number of minutes after the TV is switched off (2 min unless you change it)
+- The hours when motion switches nothing on (say 23-06) can be changed or switched off in the panel
+- While copying your automations, Glow Pilot listens only to the sensors they use - a room's raw radar beside your presence sensor no longer switches lights on where your automation wouldn't
+- TV and time automations no longer count as motion lights or give lamps their own off time
+- Buttons from blueprints (like the IKEA BILRESA dual button) are read as you set them up: button 1 and button 2 each get their own actions
+- "Ready to take over" counts only comparisons that tell something: made since the room was set as it is now, not lights switched on by hand while Glow Pilot would leave them, and no longer the entry colour in place of the motion
+- A room whose lamp shows your own price or machine colours now has a working Signals switch instead of an unavailable one
+
 ## 0.11.0 – 2026-12-25
 - Takes over your own light automations as they are: the same lamps, sensors, brightness by day and night, colours, times (TV evening, good night), buttons and wheels, lamps on plugs and the machine and price colours - nothing changes when you switch
 - "Ready to take over" per room once Glow Pilot does what your automations do: one tap pauses them. After 14 days it offers to delete them (Delete or Wait) - a deleted one can be restored. Automations in YAML files are listed, never edited

@@ -42,3 +42,10 @@ HUMIDITY_RECHECK_MIN = 1
 MOTION_CLASSES = {"motion", "occupancy", "presence"}
 COMPARE_SECONDS = 5  # shadow mode: what really happened to the lights is read this long after motion
 COMPARE_HISTORY = 20  # shadow comparisons kept per area
+# Comparisons from before Glow Pilot copied the owner's automations (0.11.0, 25 December 2026) were made with its own
+# levels: they don't tell whether today's copy agrees, so readiness leaves them out.
+COPY_SINCE = "2026-12-25T00:00:00"
+
+# What motion does in a room: switch on and off, only off (the lights are switched on by hand), or nothing.
+MOTION_MODES = ("on_off", "off_only", "nothing")
+TV_OFF_MIN = 2  # the TV must be off this long before its lights go off / the room goes back (minutes)

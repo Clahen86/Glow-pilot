@@ -270,6 +270,22 @@
         "smart": {
           "name": "Glow Pilots egne måder",
           "description": "Slået til i rummet: follow_day (lysstyrke og farve følger solen), daylight (lamperne giver kun det, dagslyset mangler), night_light (natlys). Ingen: som din automation havde det."
+        },
+        "motion_mode": {
+          "name": "Bevægelse",
+          "description": "Hvad bevægelse gør i rummet: on_off (tænder og slukker), off_only (kun sluk - du tænder selv), nothing (ingenting)."
+        },
+        "tv_off_min": {
+          "name": "Sluk efter TV",
+          "description": "Minutter efter TV'et er slukket, før de lamper det holdt tændt, slukker."
+        },
+        "tv_hold": {
+          "name": "Tændt mens TV'et er tændt",
+          "description": "Lyset bliver ved med at være tændt, mens et TV i rummet er tændt, også når ingen bevæger sig."
+        },
+        "no_on": {
+          "name": "Ingen tænding",
+          "description": "Tidsrum hvor bevægelse ikke tænder noget, som [[\"23:00\", \"06:00\"]]. [] = intet."
         }
       }
     },

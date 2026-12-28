@@ -73,6 +73,13 @@ VALUES_SCHEMA = vol.Schema({
     vol.Optional("light_timeouts"): vol.Any(None, {cv.entity_id: vol.All(vol.Coerce(float), vol.Range(min=0, max=240))}),
     # Glow Pilot's own ways switched on in the room: follow_day, daylight, night_light ([] = the owner's way)
     vol.Optional("smart"): vol.Any(None, vol.All(cv.ensure_list, [vol.In(("follow_day", "daylight", "night_light"))])),
+    # what motion does: on_off (switch on and off), off_only (only off), nothing
+    vol.Optional("motion_mode"): vol.Any(None, vol.In(("on_off", "off_only", "nothing"))),
+    # the TV room: minutes after the TV is off before its lights go off, and lights kept on while the TV is on
+    vol.Optional("tv_off_min"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=240))),
+    vol.Optional("tv_hold"): vol.Any(None, cv.boolean),
+    # hours motion switches nothing on: [[start, end], …] as hours (20.5) or "HH:MM"; [] = none
+    vol.Optional("no_on"): vol.Any(None, vol.All(cv.ensure_list, [vol.All(cv.ensure_list, vol.Length(min=2, max=2))])),
 })
 AREA_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string})
 WAKEUP_SCHEMA = vol.Schema({vol.Required("area_id"): cv.string, vol.Optional("time"): vol.Any(None, cv.string),

@@ -418,6 +418,11 @@ class Signals:
 
     # ---------- the owner's choices ----------
 
+    def has_switch(self, area_id: str) -> bool:
+        """The room has a signals switch: a signal lamp of Glow Pilot's, or the owner's own signal lamp (copied
+        exactly; the switch lets it act in shadow mode too)."""
+        return area_id in self.lamps or (bool(self.steady) and area_id == self.steady_area)
+
     def acts(self, area_id: str) -> bool:
         """Glow Pilot's own signals (price colour, machine pulses) only where the room's signals switch is on:
         control mode alone does not bring them, since the owner's house never had them there."""

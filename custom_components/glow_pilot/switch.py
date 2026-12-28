@@ -27,7 +27,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     @callback
     def add(area_ids: list[str]) -> None:
         async_add_entities([*(ControlSwitch(engine, a) for a in area_ids),
-                            *(SignalSwitch(engine, a) for a in area_ids if a in engine.signals.lamps)])
+                            *(SignalSwitch(engine, a) for a in area_ids if engine.signals.has_switch(a))])
         add_buttons()
 
     async_add_entities([SmokeSwitch(engine, "smoke_light"), AwaySwitch(engine, "away_lights")])
