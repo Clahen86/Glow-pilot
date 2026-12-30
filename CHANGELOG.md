@@ -6,6 +6,11 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.13.0 – 2026-12-30
+- Buttons set up with a blueprint (like IKEA RODRET and BILRESA) are read again on Home Assistant 2026.12 – each button controls exactly the lamp it does today
+- A switch your motion automation turns on with the lights (like an LED strip plug) is taken over as a lamp, on and off
+- Rooms where motion only switches the light off can now be ready to take over: Glow Pilot compares when it would switch off with when your automation did
+
 ## 0.12.0 – 2026-12-28
 - Each room says what motion does: "On and off", "Only off" (you switch on yourself) or "Nothing" - learned from your automations (a room with only an off automation is "Only off"), changed in the room's Motion section with the off time right under it
 - TV rooms: the lights stay on while the TV is on, even if you sit still, and go off a set number of minutes after the TV is switched off (2 min unless you change it)
