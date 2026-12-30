@@ -10,7 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import color as color_util
 
 from . import circadian, moods
-from .const import TIMEOUT_MIN
+from .const import OFF_AGREE_MIN, TIMEOUT_MIN
 
 if TYPE_CHECKING:
     from .discovery import Area
@@ -25,7 +25,12 @@ _REASONS = {"blueprint": "blueprint", "no motion trigger": "no_motion", "lights 
 # ---------- shadow log ----------
 
 def agrees(c: dict[str, Any]) -> bool:
-    """Glow Pilot and what really happened agree: both off, or brightness ±10 % and colour temperature ±400 K."""
+    """Glow Pilot and what really happened agree: both off, or brightness ±10 % and colour temperature ±400 K.
+    A turn-off (an only-off room): both switched off, at most OFF_AGREE_MIN minutes apart."""
+    if c.get("kind") == "off":
+        d = c.get("diff_s")
+        return c.get("proposed") == "turn_off" and c.get("actual_by") == "automation" and isinstance(d, (int, float)) \
+            and abs(d) <= OFF_AGREE_MIN * 60
     proposed = c.get("pct") if c.get("proposed") == "turn_on" else None
     actual = c.get("actual_pct")
     if proposed is None or actual is None:
@@ -106,6 +111,9 @@ def owner_automations(engine: Engine) -> dict[str, dict[str, Any]]:
         r = row(alias)
         r["areas"] |= set(imp.not_covered_areas.get(alias, []))  # its lights' rooms: listed as "stays yours" there
         r["reason"] = next((key for text, key in _REASONS.items() if reason.startswith(text)), "other")
+        if r["reason"] == "no_motion" and alias in getattr(engine, "bp_paths", {}):
+            # made from a blueprint that isn't a remote Glow Pilot can read (its filled-in triggers aren't motion)
+            r["reason"] = "blueprint"
     return rows
 
 

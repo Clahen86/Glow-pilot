@@ -52,6 +52,7 @@ from .const import (
     LUX_SAMPLE_MAX_AGE_MIN,
     MANUAL_HOLD_MIN,
     MOTION_MODES,
+    OFF_AGREE_MIN,
     OWN_ECHO_SECONDS,
     SIGNAL_NEW_AREAS,
     SIGNAL_UPDATE,
@@ -139,6 +140,7 @@ class Engine:
         self.store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, STORE_KEY)
         self.disc = Discovery({}, [], {})
         self.imported = importer.ImportResult()
+        self.bp_paths: dict[str, str] = {}  # alias -> blueprint path of the automations made from a blueprint
         self.control: set[str] = set()  # area ids in control mode; everything else is shadow
         self.lights: dict[str, LightRT] = {}
         self.decisions: dict[str, dict[str, Any]] = {}
@@ -166,6 +168,11 @@ class Engine:
         self._warn: dict[str, dict[str, int | None]] = {}  # area -> light -> brightness before the warning dim
         self._warn_timers: dict[str, Callable[[], None]] = {}
         self._cmp_timers: dict[str, Callable[[], None]] = {}  # area -> shadow comparison read
+        # Only-off rooms in shadow: the turn-off being compared (Glow Pilot's and/or the owner's, waiting for the
+        # other), its timer, and the rooms whose turn-off was compared since the last motion
+        self._off_cmp: dict[str, dict[str, Any]] = {}
+        self._off_timers: dict[str, Callable[[], None]] = {}
+        self._off_done: set[str] = set()
         self.comparisons: dict[str, deque[dict[str, Any]]] = {}  # area -> last shadow comparisons
         self._unsub_states: Callable[[], None] | None = None
         self._unsubs: list[Callable[[], None]] = []
@@ -253,7 +260,8 @@ class Engine:
     @callback
     def async_stop(self) -> None:
         self.hass.async_create_task(self.store.async_save(self._store_data()))
-        timers = (self._timers, self._lamp_timers, self._day_timers, self._warn_timers, self._cmp_timers)
+        timers = (self._timers, self._lamp_timers, self._day_timers, self._warn_timers, self._cmp_timers,
+                  self._off_timers)
         for unsub in [*self._unsubs, *(u for t in timers for u in t.values())]:
             unsub()
         self._unsubs.clear()
@@ -298,6 +306,10 @@ class Engine:
             lambda e: e in humidity_ids or importer.name_is_humidity(e),
         )
         self.imported.source = source
+        self._switch_lamps()
+        self.bp_paths = importer.blueprint_paths(self.hass) if source != "yaml" else {
+            str(c.get("alias") or c.get("id") or "?"): str(c["use_blueprint"].get("path"))
+            for c in configs if isinstance(c.get("use_blueprint"), dict)}
         # Buttons from a blueprint are read from its inputs (button1_single …), not from the filled-in automation
         bp_configs = importer.loaded_automations(self.hass, blueprints=True) if source != "yaml" else configs
         self.extra = learn.learn(bp_configs or configs)
@@ -309,6 +321,19 @@ class Engine:
         if new:
             async_dispatcher_send(self.hass, SIGNAL_NEW_AREAS, sorted(new))
         self._notify()
+
+    def _switch_lamps(self) -> None:
+        """Switches the owner's light automations turn on and off together with the lights (a LED strip on a
+        plug) join their room's lights: Glow Pilot switches them on and off with the rest (no brightness)."""
+        for a_id, learned in self.imported.areas.items():
+            area = self.disc.areas.get(a_id)
+            if not area or not area.lights:
+                continue
+            for sw in sorted(learned.switch_lamps):
+                if self.disc.area_of.get(sw) != a_id or sw in area.lights or self.switch_light(sw):
+                    continue  # another room's, already there, or made a light by "change device type"
+                area.lights.append(sw)
+                area.caps[sw] = ["onoff"]
 
     def _index(self) -> None:
         self._motion_areas, self._light_area, self._lux_areas = {}, {}, {}
@@ -807,6 +832,9 @@ class Engine:
             if old and new and old.state == STATE_OFF and new.state == STATE_ON:
                 self._lamp_start(self.disc.areas[self._light_area[eid]], eid)
             self._light_changed(eid, old, new)
+            if old and new and old.state == STATE_ON and new.state == STATE_OFF and new.context.parent_id \
+                    and not self._own(eid, new):
+                self._off_seen(self.disc.areas[self._light_area[eid]], eid)
             if old and new and old.state not in _BAD and new.state not in _BAD and self._meaningful(old, new):
                 self.signals.lamp_changed(eid, old, new, self._own(eid, new))
         for area_id in self._lux_areas.get(eid, ()):
@@ -913,6 +941,8 @@ class Engine:
         if self.learned(area).sensor_off and not due:
             self._maybe_start_timer(area)  # not yet: the next sensor's time
             return
+        pend = (self._off_cmp.get(area_id) or {}).get("lights") or []
+        went_off: list[str] = []  # switched off by the owner's automation first: Glow Pilot's turn-off now, compared
         for light in area.lights:
             if not due and not self._light_clear(area, light):
                 continue
@@ -920,6 +950,8 @@ class Engine:
             rt.blocked = False  # the room has been empty: a fresh motion cycle may switch it on again
             state = self.hass.states.get(light)
             if not (state and state.state == STATE_ON and self._off_candidate(area, light, control)):
+                if light in pend and (due or self.light_timeout(area, light, room) - empty_min <= 0.05):
+                    went_off.append(light)
                 continue
             if not due and (left := self.light_timeout(area, light, room) - empty_min) > 0.05:
                 later.append(left)
@@ -927,6 +959,9 @@ class Engine:
             # Set by hand counts too: the hold keeps motion from changing it, not the light on in an empty room.
             targets.append(light)
         if not targets:
+            if went_off and not self._humid(area) and not self._mood_keeps_on(area) \
+                    and not (self.value(area, "tv_hold") and self.tv_on(area)):
+                self._off_proposed(area, went_off)
             if later:
                 self._timers[area_id] = async_call_later(
                     self.hass, timedelta(minutes=min(later)), callback(lambda _now, a=area_id: self._timeout(a)))
@@ -966,6 +1001,7 @@ class Engine:
         for light in targets:
             self.lights[light].shadow_ours = False
         if not control:
+            self._off_proposed(area, targets + went_off)
             return
         for light in targets:
             self.lights[light].hold_until = None  # the room is empty: a hand-set light goes off like the rest
@@ -1024,6 +1060,7 @@ class Engine:
     def _motion_on(self, area: Area, trigger: str) -> None:
         self._cancel_timer(area.area_id)
         self._empty_since.pop(area.area_id, None)
+        self._off_done.discard(area.area_id)  # a new spell: its turn-off is compared again
         if self._cancel_warning(area, trigger):
             return
         if area.area_id in self.testing:
@@ -1124,6 +1161,79 @@ class Engine:
         return targets
 
     # ---------- shadow: what Glow Pilot proposed next to what really happened ----------
+
+    def _off_compares(self, area: Area) -> bool:
+        """A shadow room where motion only switches the lights off: its turn-offs are what can be compared (the
+        lights are switched on by hand, so every motion comparison says "already on")."""
+        return not self.is_control(area.area_id) and self.motion_mode(area) == "off_only"
+
+    def _off_wait(self, area_id: str) -> None:
+        if cancel := self._off_timers.pop(area_id, None):
+            cancel()
+        self._off_timers[area_id] = async_call_later(
+            self.hass, OFF_AGREE_MIN * 60, callback(lambda _now, a=area_id: self._off_record(a)))
+
+    def _off_proposed(self, area: Area, lights: list[str]) -> None:
+        """Glow Pilot's timeout would switch these off now (shadow): compared with the owner's automation's off."""
+        a_id = area.area_id
+        if not lights or not self._off_compares(area) or a_id in self._off_done:
+            return
+        p = self._off_cmp.get(a_id)
+        if p and p.get("gp"):
+            return
+        if p:  # the owner's automation was first
+            p["gp"] = dt_util.utcnow()
+            self._off_record(a_id)
+            return
+        self._off_cmp[a_id] = {"gp": dt_util.utcnow(), "actual": None, "lights": list(lights)}
+        self._off_wait(a_id)
+
+    def _off_seen(self, area: Area, light: str) -> None:
+        """The owner's automation switched a light off (shadow, only-off room)."""
+        a_id = area.area_id
+        if not self._off_compares(area) or a_id in self._off_done:
+            return
+        now = dt_util.utcnow()
+        p = self._off_cmp.get(a_id)
+        if p and p.get("gp"):
+            p["actual"] = now
+            self._off_record(a_id)
+            return
+        if p:
+            if light not in p["lights"]:
+                p["lights"].append(light)
+            return
+        # When Glow Pilot's timeout would come (the room empty since …), for a record if it never comes. While
+        # somebody is in the room it isn't an off after no motion (a time, a scene): nothing to compare.
+        if not (since := self._empty_since.get(a_id)):
+            return
+        est = since + timedelta(minutes=self.light_timeout(area, light))
+        self._off_cmp[a_id] = {"gp": None, "actual": now, "est": est, "lights": [light]}
+        self._off_wait(a_id)
+
+    @callback
+    def _off_record(self, area_id: str) -> None:
+        """One turn-off comparison: when Glow Pilot would have switched off next to when the owner's automation
+        did. They agree within OFF_AGREE_MIN minutes."""
+        if cancel := self._off_timers.pop(area_id, None):
+            cancel()
+        p = self._off_cmp.pop(area_id, None)
+        area = self.disc.areas.get(area_id)
+        if not p or not area:
+            return
+        self._off_done.add(area_id)
+        gp, actual = p.get("gp") or p.get("est"), p.get("actual")
+        diff = round((actual - gp).total_seconds()) if gp and actual else None
+        first = min(x for x in (p.get("gp"), p.get("est"), actual) if x)
+        self.comparisons.setdefault(area_id, deque(maxlen=COMPARE_HISTORY)).append({
+            "time": dt_util.as_local(first).isoformat(timespec="seconds"), "trigger": "timeout", "kind": "off",
+            "proposed": "turn_off", "pct": None, "k": None,
+            "actual_by": "automation" if actual else "still on", "actual_pct": None, "actual_k": None,
+            "gp_at": dt_util.as_local(gp).isoformat(timespec="seconds") if gp else None,
+            "actual_at": dt_util.as_local(actual).isoformat(timespec="seconds") if actual else None,
+            "diff_s": diff, "lights": sorted(p.get("lights") or []), "fp": self.behaviour_fp(area)})
+        self.store.async_delay_save(self._store_data, 30)
+        self._notify()
 
     def _compare_later(self, area: Area, lights: list[str], since: datetime) -> None:
         if cancel := self._cmp_timers.pop(area.area_id, None):

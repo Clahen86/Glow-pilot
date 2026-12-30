@@ -42,6 +42,9 @@ HUMIDITY_RECHECK_MIN = 1
 MOTION_CLASSES = {"motion", "occupancy", "presence"}
 COMPARE_SECONDS = 5  # shadow mode: what really happened to the lights is read this long after motion
 COMPARE_HISTORY = 20  # shadow comparisons kept per area
+# A room where motion only switches the lights off: the turn-off is compared instead - Glow Pilot's (its timeout)
+# and the owner's automation's agree when they are at most this far apart (minutes).
+OFF_AGREE_MIN = 2
 # Comparisons from before Glow Pilot copied the owner's automations (0.11.0, 25 December 2026) were made with its own
 # levels: they don't tell whether today's copy agrees, so readiness leaves them out.
 COPY_SINCE = "2026-12-25T00:00:00"

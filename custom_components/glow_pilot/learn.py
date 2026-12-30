@@ -309,6 +309,25 @@ def _button_refs(trig: dict) -> list[tuple[str, Any, str | None]]:
     return out
 
 
+# Inputs light-control blueprints name their target by (IKEA RODRET: light; others light_entity, lights …)
+_BP_LIGHT_KEYS = ("light", "lights", "light_entity", "light_entities", "target_light", "target_lights",
+                  "light_target", "entity", "entities", "target")
+
+
+def blueprint_lights(inp: dict) -> list[str]:
+    """The lights a blueprint's inputs name as its target: an entity id, a list of them, or a target selector
+    ({"entity_id": …}). A switch only from an input called light (a lamp on a plug), never from "entity"."""
+    out: list[str] = []
+    for key in _BP_LIGHT_KEYS:
+        value = inp.get(key)
+        if isinstance(value, dict):
+            value = value.get("entity_id")
+        for x in _ids(value):
+            if (x.startswith("light.") or (x.startswith("switch.") and "light" in key)) and x not in out:
+                out.append(x)
+    return out
+
+
 def _blueprint_buttons(auto: dict, res: Learned, alias: str) -> bool:
     """Button blueprints: inputs like button1_event + button1_single, or remote_name + light (IKEA RODRET)."""
     bp = auto.get("use_blueprint")
@@ -354,9 +373,8 @@ def _blueprint_buttons(auto: dict, res: Learned, alias: str) -> bool:
             res.buttons.setdefault((ref, None), ButtonBinding()).merge(binding)
         res.button_autos.setdefault(alias, []).extend(refs)
         found = True
-    # 2) a remote named for Zigbee2MQTT (or a ZHA device) that drives one light
-    light = inp.get("light")
-    lights = [x for x in _ids(light) if x.startswith("light.")]
+    # 2) a remote named for Zigbee2MQTT (or a ZHA device) that drives its light(s): exactly those, not the room
+    lights = blueprint_lights(inp)
     refs = []
     if isinstance(name := inp.get("remote_name"), str) and name.strip():
         refs.append(f"z2m:{name.strip()}")

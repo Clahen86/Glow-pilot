@@ -124,12 +124,14 @@ const TEXT = {
     stateOn: "On", stateOff: "Off", notFound: "not found", covered: "Covered", notCovered: "Not covered yet", readyToSwitch: "Covered once switched over",
     coveredHint: { motion: "motion", buttons: "buttons", signals: "signals", tv: "TV", bedtime: "good night", smoke: "smoke alarm" },
     kinds: { motion: "Motion", buttons: "Buttons", signals: "Signals", tv: "TV", bedtime: "Good night", smoke: "Smoke alarm" },
-    reasons: { blueprint: "Blueprint – Glow Pilot can't read it", no_motion: "No motion trigger (time, scene or something else)", no_area: "Its lights have no area", other: "Glow Pilot can't take this over" },
+    reasons: { blueprint: "Blueprint that isn't a remote for lights – Glow Pilot can't copy it", no_motion: "No motion or remote as trigger (time, scene or something else)", no_area: "Its lights have no area", other: "Glow Pilot can't take this over" },
     alsoIn: (r) => `also ${r}`, noArea: "No room", houseWide: "Whole house", inControlNow: "Glow Pilot runs this room",
-    logIntro: "After each motion in a shadow room, Glow Pilot compares what it would have done with what really happened. They agree when the brightness is within 10 % and the colour temperature within 400 K.",
+    logIntro: "After each motion in a shadow room, Glow Pilot compares what it would have done with what really happened. They agree when the brightness is within 10 % and the colour temperature within 400 K. In a room where motion only switches the lights off, the turn-off is compared: they agree when both switch off at most 2 minutes apart.",
     agreement: "Agreement", agreeOf: (a, n) => `${a} of ${n} agree`, noComparisons: "No comparisons yet – they come with motion in shadow rooms.",
     ready: "Ready to switch over", agree: "Agree", disagree: "Differ", gp: "Glow Pilot",
     by: { automation: "automation", manual: "by hand", "already on": "already on", none: "nothing" },
+    offCmp: { title: "Off after no motion", at: (hm) => `off ${hm}`, still: "still on", keep: "keeps it on (motion)",
+      apart: (m) => `${m} min apart` },
     offWord: "off", today: "Today", yesterday: "Yesterday", close: "Close", working: "Working…", refresh: "Refresh",
     settings: "Settings", settingsHint: "Learned from your automations, else Glow Pilot's default. Change one here and yours wins.",
     learnedX: (x) => `learned: ${x}`, defaultX: (x) => `default: ${x}`, resetOne: "Back to learned or default",
@@ -262,12 +264,14 @@ const TEXT = {
     stateOn: "Til", stateOff: "Fra", notFound: "ikke fundet", covered: "Dækket", notCovered: "Ikke dækket endnu", readyToSwitch: "Dækket når rummet skiftes",
     coveredHint: { motion: "bevægelse", buttons: "knapper", signals: "signaler", tv: "TV", bedtime: "godnat", smoke: "røgalarm" },
     kinds: { motion: "Bevægelse", buttons: "Knapper", signals: "Signaler", tv: "TV", bedtime: "Godnat", smoke: "Røgalarm" },
-    reasons: { blueprint: "Blueprint – Glow Pilot kan ikke læse den", no_motion: "Ingen bevægelse som trigger (tid, scene eller andet)", no_area: "Dens lys har intet område", other: "Glow Pilot kan ikke overtage den" },
+    reasons: { blueprint: "Blueprint der ikke er en fjernbetjening til lys – Glow Pilot kan ikke kopiere den", no_motion: "Hverken bevægelse eller fjernbetjening som trigger (tid, scene eller andet)", no_area: "Dens lys har intet område", other: "Glow Pilot kan ikke overtage den" },
     alsoIn: (r) => `også ${r}`, noArea: "Uden rum", houseWide: "Hele huset", inControlNow: "Glow Pilot styrer rummet",
-    logIntro: "Efter hver bevægelse i et skyggerum sammenligner Glow Pilot det, den ville have gjort, med det der faktisk skete. De er enige, når lysstyrken er inden for 10 % og farvetemperaturen inden for 400 K.",
+    logIntro: "Efter hver bevægelse i et skyggerum sammenligner Glow Pilot det, den ville have gjort, med det der faktisk skete. De er enige, når lysstyrken er inden for 10 % og farvetemperaturen inden for 400 K. I et rum hvor bevægelse kun slukker lyset, sammenlignes slukningen: de er enige, når begge slukker højst 2 minutter fra hinanden.",
     agreement: "Enighed", agreeOf: (a, n) => `${a} af ${n} enige`, noComparisons: "Ingen sammenligninger endnu – de kommer med bevægelse i skyggerum.",
     ready: "Klar til at skifte over", agree: "Enig", disagree: "Uenig", gp: "Glow Pilot",
     by: { automation: "automation", manual: "i hånden", "already on": "allerede tændt", none: "intet" },
+    offCmp: { title: "Sluk efter ingen bevægelse", at: (hm) => `slukket ${hm}`, still: "stadig tændt", keep: "holder det tændt (bevægelse)",
+      apart: (m) => `${m} min imellem` },
     offWord: "slukket", today: "I dag", yesterday: "I går", close: "Luk", working: "Arbejder…", refresh: "Opdater",
     settings: "Indstillinger", settingsHint: "Lært af dine automationer, ellers Glow Pilots standard. Ret dem her – dine egne går forud.",
     learnedX: (x) => `lært: ${x}`, defaultX: (x) => `standard: ${x}`, resetOne: "Tilbage til lært eller standard",
@@ -1801,6 +1805,17 @@ class GlowPilotPanel extends HTMLElement {
 
   _cmpText(c) {
     const t = this.t;
+    if (c.kind === "off") {
+      const o = t.offCmp;
+      const hm = (iso) => {
+        const d = new Date(iso);
+        return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString(this._data.language || "en", { hour: "2-digit", minute: "2-digit" });
+      };
+      const yours = c.actual_at ? o.at(hm(c.actual_at)) : o.still;
+      const gp = c.proposed === "turn_off" && c.gp_at ? o.at(hm(c.gp_at)) : o.keep;
+      const apart = c.diff_s != null ? ` (${o.apart(Math.round(Math.abs(c.diff_s) / 6) / 10)})` : "";
+      return `<b>${esc(t.by.automation)}</b>: ${esc(yours)} · <b>${esc(t.gp)}</b>: ${esc(gp)}${esc(apart)}`;
+    }
     const v = (p, k) => (p == null ? t.offWord : `${p} %${k ? `, ${k} K` : ""}`);
     const gp = c.proposed === "turn_on" ? v(c.pct, c.k) : t.offWord;
     return `<b>${esc(t.by[c.actual_by] || c.actual_by)}</b>: ${esc(v(c.actual_pct, c.actual_k))} · <b>${esc(t.gp)}</b>: ${esc(gp)}`;
@@ -1836,7 +1851,7 @@ class GlowPilotPanel extends HTMLElement {
     const r = this._room(this._logRoom);
     const chips = d.rooms.map((x) => `<button class="rc ${x.area_id === this._logRoom ? "on" : ""}" data-logroom="${esc(x.area_id)}">${esc(x.name)}${x.agreement.n ? `<small>${x.agreement.pct} %</small>` : ""}</button>`).join("");
     const rows = r && r.comparisons.length ? r.comparisons.map((c) => `<div class="cmp">
-        <span class="cw"><div class="cg"><span class="ct">${esc(this._when(c.time))}</span> · ${esc(this._name(c.trigger || ""))}</div><div class="cc">${this._cmpText(c)}</div></span>
+        <span class="cw"><div class="cg"><span class="ct">${esc(this._when(c.time))}</span> · ${esc(c.kind === "off" ? t.offCmp.title : this._name(c.trigger || ""))}</div><div class="cc">${this._cmpText(c)}</div></span>
         <span class="pill ${c.agree ? "ok" : "bad"}">${esc(c.agree ? t.agree : t.disagree)}</span></div>`).join("")
       : `<div class="empty">${esc(t.noComparisons)}</div>`;
     return `<div class="cols">

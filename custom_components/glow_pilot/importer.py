@@ -19,6 +19,9 @@ import yaml
 from homeassistant.core import HomeAssistant
 
 LIGHT_ACTIONS = {"light.turn_on", "light.turn_off", "light.toggle"}
+# switches and lights switched together (a LED strip on a plug next to the lamp): the switch goes as a lamp
+_TOGETHER_ACTIONS = {"switch.turn_on", "switch.turn_off", "switch.toggle", "homeassistant.turn_on",
+                     "homeassistant.turn_off", "homeassistant.toggle"}
 _MOTION_WORDS = ("motion", "occupancy", "presence", "bevaegelse", "til_stede", "tilstedevaerelse", "pir")
 _LUX_WORDS = ("illuminance", "illuminans", "lux", "belysningsstyrke", "lysstyrke")
 _HUMIDITY_WORDS = ("humidity", "luftfugtighed", "fugtighed", "feuchte", "fuktighet", "fuktighed", "vochtigheid")
@@ -74,11 +77,31 @@ def loaded_automations(hass: HomeAssistant, blueprints: bool = False) -> list[di
         return None
     configs = []
     for e in entities:
-        bp = getattr(e, "_blueprint_inputs", None) if blueprints else None
+        bp = blueprint_inputs(e) if blueprints else None
         cfg = bp if _button_blueprint(bp) else getattr(e, "raw_config", None)
         if isinstance(cfg, dict):
             configs.append(cfg)
     return configs or None
+
+
+def blueprint_inputs(entity: Any) -> dict | None:
+    """The automation as the owner wrote it (use_blueprint with its inputs), when it is made from a blueprint.
+
+    Home Assistant keeps it as raw_blueprint_inputs (2026.11 and later), before that as _blueprint_inputs."""
+    for name in ("raw_blueprint_inputs", "_blueprint_inputs"):
+        if isinstance(bp := getattr(entity, name, None), dict) and isinstance(bp.get("use_blueprint"), dict):
+            return bp
+    return None
+
+
+def blueprint_paths(hass: HomeAssistant) -> dict[str, str]:
+    """Alias (or id) -> blueprint path of every automation made from a blueprint."""
+    out: dict[str, str] = {}
+    for e in getattr(hass.data.get("automation"), "entities", None) or []:
+        if (bp := blueprint_inputs(e)) and isinstance(path := bp["use_blueprint"].get("path"), str):
+            cfg = getattr(e, "raw_config", None) or bp
+            out[str(cfg.get("alias") or bp.get("alias") or cfg.get("id") or "?")] = path
+    return out
 
 
 def _button_blueprint(config: Any) -> bool:
@@ -131,6 +154,8 @@ class Learned:
     manual_hold: float | None = None  # a light set by hand: motion leaves it alone this long (min)
     # sensor -> minutes off: the light goes off when ANY of them has been off that long ("radar 2 min or PIR 10")
     sensor_off: dict[str, float] = field(default_factory=dict)
+    # switches the automation turns on/off together with its lights (a LED strip on a plug): lamps, on/off only
+    switch_lamps: set[str] = field(default_factory=set)
     # on entry a colour for a few seconds when a machine is ready, then the normal light (the laundry)
     entry_signal: dict[str, Any] | None = None
 
@@ -178,6 +203,7 @@ class Learned:
         for sensor, minutes in other.sensor_off.items():
             self.sensor_off.setdefault(sensor, minutes)
         self.entry_signal = self.entry_signal or other.entry_signal
+        self.switch_lamps |= other.switch_lamps
         for w in other.no_on:
             if w not in self.no_on:
                 self.no_on.append(w)
@@ -524,12 +550,18 @@ def analyse(
         other_ids = {str(t.get("id")) for t in trigs if isinstance(t, dict) and t.get("id") is not None and not (
             (t.get("trigger") or t.get("platform")) == "state" and t.get("to") in (None, "on", ["on"])
             and any(e.startswith("binary_sensor.") and is_motion(e) for e in _ids(t.get("entity_id"))))}
+        sw_lamps = set() if _signal_like(auto, is_motion) else switch_lamps(auto.get("actions", auto.get("action", [])))
+        learned.switch_lamps = set(sw_lamps)
         for node, night, off, trig in _calls_off(auto.get("actions", auto.get("action", [])), off=top_off):
-            if (a := _action(node)) in LIGHT_ACTIONS:
+            a = _action(node)
+            sw = [e for e in _all_ids(node) if e in sw_lamps] if a in _TOGETHER_ACTIONS else []
+            if a in LIGHT_ACTIONS or sw:
                 ents, a_ids = _targets(node)
+                if a not in LIGHT_ACTIONS:  # a switch call (homeassistant.turn_on may name lights too)
+                    ents, a_ids = (ents if a.startswith("homeassistant.") else []) + sw, []
                 lights |= set(ents)
                 target_areas |= set(a_ids)
-                if a != "light.turn_on" or id(node) in warn_ids:
+                if not a.endswith(".turn_on") or id(node) in warn_ids:
                     continue
                 turns_on = True
                 on_lights |= set(ents)
@@ -627,7 +659,7 @@ def analyse(
             per_area.setdefault(a_id, set())
         if per_area and _signal_like(auto, is_motion):
             res.signals[alias] = sorted(per_area)
-        if per_area and (g := gaps_of(auto, is_motion, detectors)):
+        if per_area and (g := gaps_of(auto, is_motion, detectors, sw_lamps)):
             res.gaps[alias] = g
         if not learned.motion:
             res.not_covered[alias] = "no motion trigger (button, time, TV or alarm)"
@@ -834,8 +866,60 @@ _PLUMBING = ("delay", "variables", "condition", "stop", "wait_template", "wait_f
 _DOORS = ("door", "dor", "lage", "laage", "contact", "kontakt", "tur")
 
 
-def gaps_of(auto: dict, is_motion: Callable[[str], bool], detectors: dict[str, float]) -> list[str]:
-    """What of a light automation Glow Pilot doesn't do (codes for the panel's "stays yours" list)."""
+def _all_ids(node: dict) -> list[str]:
+    target = node.get("target") if isinstance(node.get("target"), dict) else {}
+    data = node.get("data") if isinstance(node.get("data"), dict) else {}
+    return _ids(target.get("entity_id")) + _ids(node.get("entity_id")) + _ids(data.get("entity_id"))
+
+
+def _direction(action: str | None) -> str | None:
+    if not action:
+        return None
+    for d in ("turn_on", "turn_off", "toggle"):
+        if action.endswith("." + d):
+            return d
+    return None
+
+
+def _is_machine(entity_id: str) -> bool:
+    """A machine's power plug (washer, dryer …), never a lamp."""
+    e = entity_id.casefold().replace("ø", "o").replace("æ", "ae").replace("å", "aa")
+    return any(w in e for w in _SIGNAL_WORDS)
+
+
+def switch_lamps(actions: Any) -> set[str]:
+    """Switches turned on/off in the same action as lights - in one call with them (homeassistant.turn_on) or in
+    the same sequence next to a light call that does the same (the LED strip that comes on and goes off with the
+    lamp). Glow Pilot takes them as lamps (on/off only). A machine's plug is never one."""
+    found: set[str] = set()
+
+    def lists(node: Any) -> Iterable[list]:
+        if isinstance(node, list):
+            yield node
+            for v in node:
+                yield from lists(v)
+        elif isinstance(node, dict):
+            for v in node.values():
+                yield from lists(v)
+
+    for seq in lists(actions):
+        items = [x for x in seq if isinstance(x, dict)]
+        light_dirs = {_direction(_action(x)) for x in items if _action(x) in LIGHT_ACTIONS}
+        for x in items:
+            a = _action(x)
+            if a not in _TOGETHER_ACTIONS or "{" in a:
+                continue
+            ents = _all_ids(x)
+            sws = [e for e in ents if e.startswith("switch.") and not _is_machine(e)]
+            if sws and (_direction(a) in light_dirs or any(e.startswith("light.") for e in ents)):
+                found |= set(sws)
+    return found
+
+
+def gaps_of(auto: dict, is_motion: Callable[[str], bool], detectors: dict[str, float],
+            lamp_switches: set[str] | frozenset[str] = frozenset()) -> list[str]:
+    """What of a light automation Glow Pilot doesn't do (codes for the panel's "stays yours" list). Switches
+    switched together with the lights (lamp_switches) are lamps Glow Pilot drives: no gap."""
     out: list[str] = []
     lamps: list[str] = []  # switches that are lamps (a LED strip): copied once taken as a lamp
     others: list[str] = []  # switches that aren't (a machine's power)
@@ -851,7 +935,7 @@ def gaps_of(auto: dict, is_motion: Callable[[str], bool], detectors: dict[str, f
             continue  # the owner's detector's own plumbing - copied as its manual hold
         if domain in ("switch", "homeassistant") and ents and all(e.startswith(("switch.", "light.")) for e in ents):
             for e in ents:
-                if e.startswith("switch."):
+                if e.startswith("switch.") and e not in lamp_switches:
                     (lamps if any(w in e for w in _LAMP_WORDS) else others).append(e)
             continue
         code = "service:template" if "{" in a else f"service:{a}"

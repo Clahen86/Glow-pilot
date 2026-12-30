@@ -150,8 +150,9 @@ def test_sun_gate_warn_wait_and_manual_hold():
     assert importer.manual_detectors(KIDS) == {"input_boolean.manuel": 45.0}
     kids = _analyse(KIDS)
     assert kids.areas["kids"].manual_hold == 45.0
-    # the LED strip on motion is a switch: listed as not copied until it is taken as a lamp
-    assert kids.gaps["Ida&Freja - Lys ved bevægelse"] == ["switch:switch.led"]
+    # the LED strip is switched on together with the lamp on motion: taken as a lamp (0.13.0), no gap left
+    assert "Ida&Freja - Lys ved bevægelse" not in kids.gaps
+    assert kids.areas["kids"].switch_lamps == {"switch.led"}
 
 
 def test_the_washer_signal_gaps_and_price_status():

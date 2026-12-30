@@ -79,6 +79,8 @@ def discover(hass: HomeAssistant) -> Discovery:
             continue
         domain = entry.domain
         if domain == Platform.SWITCH:
+            if entry.entity_id not in wrapped and (sw_area := entity_area(entry, devices)):
+                area_of[entry.entity_id] = sw_area  # so the importer can place a lamp switch an automation uses
             # Only switches of real devices (no helpers, no config switches) that aren't already a light.
             if (entry.entity_id not in wrapped and entry.hidden_by is None and entry.entity_category is None
                     and entry.platform not in ("template", "group", "switch_as_x", "input_boolean")
