@@ -7,7 +7,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -67,6 +67,9 @@ from .discovery import Area, Discovery, discover
 
 _LOGGER = logging.getLogger(__name__)
 AUTO_STEP_PCT = 8  # the Automatic mood moves brightness at most this much per drift round (gently)
+AUTO_LUX_SHARE = 0.35  # how much a new reading counts for Automatic each round (the rest: what it went by)
+LATE_ECHO_SECONDS = 20  # a bulb still on its way to our level may report this long (and the transition) after the command
+AWAY_SHOWN_DAYS = 7  # a lamp that doesn't answer is shown as not connected this long, then hidden until it is back
 ROOM_TYPES = (HALLWAY, BATHROOM, LIVING, KITCHEN, BEDROOM, KIDS, OTHER)
 # Per-room values the owner can set in the panel (glow_pilot.set_room_values): own > learned > default.
 VALUE_KEYS = ("timeout_min", "max_pct", "day_pct", "night_pct", "lux_below", "min_pct", "warn",
@@ -131,6 +134,7 @@ class LightRT:
     by_hand: bool = False  # switched on or changed by hand: still goes off once the room is empty
     sent_at: float = 0.0
     sent_state: str = ""
+    sent_data: dict[str, Any] = field(default_factory=dict)  # what the last command asked for (late reports)
 
 
 class Engine:
@@ -175,11 +179,18 @@ class Engine:
         self._off_done: set[str] = set()
         self.comparisons: dict[str, deque[dict[str, Any]]] = {}  # area -> last shadow comparisons
         self._unsub_states: Callable[[], None] | None = None
+        self._stopped = False
         self._unsubs: list[Callable[[], None]] = []
         self._refresh_later: Callable[[], None] | None = None
         self.known_areas: set[str] = set()
         self.own_moods: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}  # area -> name -> light -> snapshot
         self.active_mood: dict[str, str] = {}  # area -> mood key (built-in) or own name: the room is in a mood hold
+        self.lamp_mood: dict[str, str] = {}  # light -> the mood set on that lamp alone (the card: a lamp picked first)
+        self.mood_looks: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}  # area -> built-in mood -> light -> snapshot
+        self.away_since: dict[str, str] = {}  # light -> since when it hasn't answered
+        # area -> the lamps lit -> {brightness: lux they add}: a lamp beside the sensor counts more than one far away
+        self.lamp_sets: dict[str, dict[str, dict[str, float]]] = {}
+        self._auto_lux: dict[str, float] = {}  # area -> the daylight Automatic goes by, evened out
         self.signals = Signals(self)
         self.extra = learn.Learned()  # buttons, TV, good-night and smoke learned from the owner's automations
         self.buttons = Buttons(self)
@@ -205,6 +216,8 @@ class Engine:
         self.lamp_lux = {a: dict(v) for a, v in (data.get("lamp_lux") or {}).items() if isinstance(v, dict)}
         self.light_tests = {a: dict(v) for a, v in (data.get("light_tests") or {}).items() if isinstance(v, dict)}
         self.lamp_points = {a: dict(v) for a, v in (data.get("lamp_points") or {}).items() if isinstance(v, dict)}
+        self.lamp_sets = {a: {k: dict(x) for k, x in v.items() if isinstance(x, dict)}
+                          for a, v in (data.get("lamp_sets") or {}).items() if isinstance(v, dict)}
         self.own_moods = {a: dict(v) for a, v in (data.get("own_moods") or {}).items() if isinstance(v, dict)}
         # the owner's own choice per room and built-in mood (shown or not); the rest follows the room (moods.fits)
         self.mood_shown = {a: {k: bool(x) for k, x in v.items() if k in moods.BUILTIN}
@@ -214,9 +227,11 @@ class Engine:
         self.routines.load(data)
         self.takeover.load(data)
         self.plug_ignored = set(data.get("plug_ignored") or [])
-        # the lamps the owner picked per room and mood (only the ceiling in Film …); none picked: every lamp
-        self.mood_lights = {a: {k: [str(x) for x in v2] for k, v2 in v.items() if isinstance(v2, list)}
-                            for a, v in (data.get("mood_lights") or {}).items() if isinstance(v, dict)}
+        # the owner's own version of a built-in mood per room ("save as it is now" on Cosy): mood -> light -> snapshot
+        self.mood_looks = {a: {k: x for k, x in v.items() if k in moods.BUILTIN and isinstance(x, dict)}
+                           for a, v in (data.get("mood_looks") or {}).items() if isinstance(v, dict)}
+        self.lamp_mood = {str(x): str(m) for x, m in (data.get("lamp_mood") or {}).items()}
+        self.away_since = {str(x): str(t) for x, t in (data.get("away_since") or {}).items()}
         self.room_types = {a: t for a, t in (data.get("room_types") or {}).items() if t in ROOM_TYPES}
         if data.get("night_colour") in circadian.NIGHT_COLOURS:
             self.night_colour = data["night_colour"]
@@ -272,8 +287,11 @@ class Engine:
             t.clear()
         if self._unsub_states:
             self._unsub_states()
+            self._unsub_states = None
         if self._refresh_later:
             self._refresh_later()
+            self._refresh_later = None
+        self._stopped = True
 
     @callback
     def _schedule_refresh(self, _event: Event | None = None) -> None:
@@ -294,6 +312,8 @@ class Engine:
         if configs is None:
             configs = await self.hass.async_add_executor_job(importer.load_yaml_automations, self.hass.config.config_dir)
             source = "yaml"
+        if self._stopped:
+            return  # unloaded while the files were read: don't listen again
         motion_ids = {m for a in self.disc.areas.values() for m in a.motion}
         lux_ids = {x for a in self.disc.areas.values() for x in a.lux}
         humidity_ids = {x for a in self.disc.areas.values() for x in a.humidity}
@@ -804,14 +824,15 @@ class Engine:
 
     def _store_data(self) -> dict[str, Any]:
         return {"control": sorted(self.control), "ours": sorted(e for e, rt in self.lights.items() if rt.ours),
-                "lamp_lux": self.lamp_lux, "light_tests": self.light_tests, "lamp_points": self.lamp_points, "own_moods": self.own_moods,
+                "lamp_lux": self.lamp_lux, "light_tests": self.light_tests, "lamp_points": self.lamp_points, "lamp_sets": self.lamp_sets, "own_moods": self.own_moods,
                 "mood_shown": {a: dict(v) for a, v in self.mood_shown.items() if v}, **self.signals.store_data(),
                 **self.buttons.store_data(), **self.routines.store_data(), **self.takeover.store_data(),
                 "active_mood": dict(self.active_mood),
                 "room_types": dict(self.room_types), "nights": dict(self.nights), "night_colour": self.night_colour,
                 "room_values": {a: dict(v) for a, v in self.room_values.items() if v},
                 "plug_ignored": sorted(self.plug_ignored),
-                "mood_lights": {a: dict(v) for a, v in self.mood_lights.items() if v},
+                "mood_looks": {a: dict(v) for a, v in self.mood_looks.items() if v}, "lamp_mood": dict(self.lamp_mood),
+                "away_since": dict(self.away_since),
                 "comparisons": {a: list(v) for a, v in self.comparisons.items() if v}, "smart_v1": True}
 
     # ---------- events ----------
@@ -833,10 +854,10 @@ class Engine:
                 self._lamp_start(self.disc.areas[self._light_area[eid]], eid)
             self._light_changed(eid, old, new)
             if old and new and old.state == STATE_ON and new.state == STATE_OFF and new.context.parent_id \
-                    and not self._own(eid, new):
+                    and not self._own(eid, new, old):
                 self._off_seen(self.disc.areas[self._light_area[eid]], eid)
             if old and new and old.state not in _BAD and new.state not in _BAD and self._meaningful(old, new):
-                self.signals.lamp_changed(eid, old, new, self._own(eid, new))
+                self.signals.lamp_changed(eid, old, new, self._own(eid, new, old))
         for area_id in self._lux_areas.get(eid, ()):
             self._lux_changed(self.disc.areas[area_id])
         self.buttons.state_changed(eid, old, new)
@@ -1290,7 +1311,8 @@ class Engine:
         return None
 
     def room_target(self, area: Area, now: datetime | None = None, s: dict[str, Any] | None = None,
-                    lux: float | None | bool = True, light: str | None = None) -> circadian.Target:
+                    lux: float | None | bool = True, light: str | None = None,
+                    curve: circadian.Curve | None = None) -> circadian.Target:
         """What the room should look like now: the sun, topped up as far as the room's own daylight falls short
         (else the clouds); the night light at night. lux: True = read the room's sensor, a number = that reading.
 
@@ -1299,7 +1321,8 @@ class Engine:
         s = s or self.settings(area)
         if lux is True:
             lux = self._room_lux(area, s) if s["lux_sensors"] else None
-        daylight, curve = self.daylight_scale(area, lux)
+        daylight, room_curve = self.daylight_scale(area, lux)
+        curve = curve or room_curve  # (curve: the lamps that are there, when not all of the room's are)
         now = now or dt_util.now()
         if "follow_day" not in s.get("smart", SMART) and not (
                 not circadian.is_night(now, self.night_of(area)) and self.routines.evening_now(area, now)) and (
@@ -1396,17 +1419,60 @@ class Engine:
         """
         lp = self.lamp_points.get(area.area_id)
         if lp and (pts := lp.get("points")):
-            curve = sorted({0.0: 0.0, **{float(p): max(0.0, float(v)) for p, v in pts.items()}}.items())
-            # Never down again with more light (a sensor's noise)
-            out, top = [], 0.0
-            for p, v in curve:
-                top = max(top, v)
-                out.append((p, top))
-            return out, float(lp.get("dark") or 0.0)
+            return self._curve_of(pts), float(lp.get("dark") or 0.0)
         lamp = self.lamp_lux.get(area.area_id)
         if lamp and lamp.get("samples", 0) >= LAMP_LUX_MIN_SAMPLES:
             return [(0.0, 0.0), (100.0, float(lamp["lux"]))], 0.0
         return None, 0.0
+
+    @staticmethod
+    def _curve_of(points: dict[str, float]) -> circadian.Curve:
+        curve = sorted({0.0: 0.0, **{float(p): max(0.0, float(v)) for p, v in points.items()}}.items())
+        # Never down again with more light (a sensor's noise)
+        out, top = [], 0.0
+        for p, v in curve:
+            top = max(top, v)
+            out.append((p, top))
+        return out
+
+    def lit_curve(self, area: Area, lamps: list[str]) -> circadian.Curve | None:
+        """What just these lamps add on the room's sensor per brightness (of them): as measured with exactly them lit,
+        else their share of the whole room's. None: nothing learned yet."""
+        if pts := self.lamp_sets.get(area.area_id, {}).get("|".join(sorted(lamps))):
+            return self._curve_of(pts)
+        curve, _dark = self.lamp_curve(area)
+        if not curve or not lamps:
+            return None
+        if not self.lamp_points.get(area.area_id, {}).get("points"):
+            return curve  # only learned from lamps going on: already for the lamps that usually burn
+        share = len(lamps) / max(1, len(area.lights))
+        return [(float(p), circadian.lamp_lux_at(p * share, curve)) for p in range(0, 101, 10)]
+
+    def _set_point(self, area_id: str, lamps: list[str], pct: int, added: float, weight: float = 0.3) -> None:
+        sets = self.lamp_sets.setdefault(area_id, {})
+        pts = sets.setdefault("|".join(sorted(lamps)), {})
+        key = str(int(round(pct / 10) * 10))
+        old = pts.get(key)
+        pts[key] = round(added if old is None else old * (1 - weight) + added * weight, 1)
+        while len(sets) > 12:  # the lamps lit together that were measured longest ago
+            del sets[next(iter(sets))]
+        sets["|".join(sorted(lamps))] = sets.pop("|".join(sorted(lamps)))
+        self.store.async_delay_save(self._store_data, 5)
+
+    def _lamps_add(self, area: Area) -> float | None:
+        """What the lamps lit now add on the sensor, by what was learned in this room."""
+        lit = {x: st for x in area.lights if (st := self.hass.states.get(x)) and st.state == STATE_ON}
+        if (curve := self.lit_curve(area, list(lit))) is None:
+            return None
+        fr = [b / 255 if isinstance(b := st.attributes.get("brightness"), (int, float)) else 1.0 for st in lit.values()]
+        return circadian.lamp_lux_at(100 * sum(fr) / len(fr), curve)
+
+    def _lux_is_old(self, area: Area, s: dict[str, Any]) -> bool:
+        """The sensor hasn't reported since a lamp last changed: the reading is from another light than now."""
+        seen = [st.last_reported for e in s["lux_sensors"] if (st := self.hass.states.get(e))]
+        moved = [st.last_updated for x in area.lights if (st := self.hass.states.get(x)) and st.state not in _BAD]
+        return bool(seen and moved) and max(moved) > min(seen) \
+            and dt_util.utcnow() - min(seen) < timedelta(minutes=LUX_SAMPLE_MAX_AGE_MIN)
 
     def _lamp_point(self, area_id: str, pct: int, added: float, dark: float | None, weight: float = 0.3) -> None:
         """Remember what the lamps add at this brightness (10 % steps; a new reading moves it 30 %)."""
@@ -1433,14 +1499,22 @@ class Engine:
         if not sample or lux is None or dt_util.utcnow() - sample[1] > timedelta(minutes=LUX_SAMPLE_MAX_AGE_MIN):
             return
         steady = dt_util.utcnow() - timedelta(seconds=20)
-        total = 0.0
+        total, lit, missing = 0.0, [], False
         for light in area.lights:
             st = self.hass.states.get(light)
-            if st is None or st.state in _BAD or st.last_updated > steady:
+            if st is None or st.state in _BAD:
+                missing = True  # no power (or a tree packed up): the lamps that are there are still learned
+                continue
+            if st.last_updated > steady:
                 return
             if st.state == STATE_ON:
                 b = st.attributes.get("brightness")
                 total += b / 255 if isinstance(b, (int, float)) else 1.0
+                lit.append(light)
+        if lit and (own := round(100 * total / len(lit))) >= 5:
+            self._set_point(a_id, lit, own, lux - sample[0])
+        if missing:
+            return  # not the whole room's scale
         pct = round(100 * total / len(area.lights)) if area.lights else 0
         if pct < 5:
             return
@@ -1597,13 +1671,15 @@ class Engine:
         """Slowly move the colour temperature of lights we switched on; brightness stays where it is."""
         now = dt_util.now()
         elevation = self._elevation()
+        self._note_away()
+        if self.routines.alarm:
+            return
+        # Automatic is a person's choice: it follows the day in every room, also where Glow Pilot only watches
+        for area in self.light_areas.values():
+            if lamps := self._auto_lamps(area):
+                self._follow_auto(area, now, lamps)
         for area_id in self.control:
-            if not (area := self.disc.areas.get(area_id)):
-                continue
-            if self.routines.alarm:
-                return
-            if self.active_mood.get(area_id) == moods.AUTO:
-                self._follow_auto(area, now)
+            if not (area := self.disc.areas.get(area_id)) or self.active_mood.get(area_id) == moods.AUTO:
                 continue
             if area_id in self.active_mood or self.routines.evening_now(area, now):
                 continue
@@ -1612,7 +1688,7 @@ class Engine:
             goal = circadian.target(now, elevation, area.room, night=self.night_of(area)).kelvin
             for light in area.lights:
                 rt, st = self.lights.get(light), self.hass.states.get(light)
-                if not rt or not rt.ours or self._held(rt) or not st or st.state != STATE_ON:
+                if not rt or not rt.ours or self._held(rt) or not st or st.state != STATE_ON or light in self.lamp_mood:
                     continue
                 attrs = dict(st.attributes)
                 cur = attrs.get("color_temp_kelvin")
@@ -1627,11 +1703,61 @@ class Engine:
                                        "transition": 30}, [light], STATE_ON)
                 self.counts["drift"] = self.counts.get("drift", 0) + 1
 
+    def _note_away(self) -> None:
+        """Since when a lamp hasn't answered: the card shows it as not connected at first, a tree packed up not for ever."""
+        for area in self.light_areas.values():
+            for light in area.lights:
+                st = self.hass.states.get(light)
+                if st and st.state not in _BAD:
+                    self.away_since.pop(light, None)
+                else:
+                    self.away_since.setdefault(light, dt_util.utcnow().isoformat(timespec="seconds"))
+
+    def _long_away(self, light: str) -> bool:
+        since = dt_util.parse_datetime(self.away_since.get(light) or "")
+        return bool(since) and dt_util.utcnow() - since > timedelta(days=AWAY_SHOWN_DAYS)
+
+    def _auto_lamps(self, area: Area) -> list[str]:
+        """The lamps on Automatic: the whole room's (but one given another mood), or only the ones set to it."""
+        room = self.active_mood.get(area.area_id)
+        return [x for x in area.lights if self.lamp_mood.get(x, room) == moods.AUTO]
+
+    def auto_target(self, area: Area, now: datetime | None = None) -> circadian.Target:
+        """What Automatic gives the room now: the light of the day, never the fixed level copied from the owner's
+        automation (30 % all day isn't automatic) - only a highest level they set themselves in the panel counts."""
+        s = self.settings(area)
+        cap = self._own_value(area, "max_pct")
+        s = {**s, "smart": list(SMART), "day_pct": None, "max_pct": 100 if cap is None else cap}
+        lux: float | None = None
+        if s["lux_sensors"]:
+            # While the lamps burn: the reading less what they add themselves, so it keeps following the daylight
+            # - by what was learned about exactly these lamps on exactly this sensor
+            if not self._any_on(area):
+                lux = self._lux(s)
+            elif self._lux_is_old(area, s):
+                lux = self._auto_lux.get(area.area_id)
+            elif (now_lux := self._lux(s)) is not None and (adds := self._lamps_add(area)) is not None:
+                lux = max(0.0, now_lux - adds)
+            if lux is None:
+                lux = self._room_lux(area, s)
+        seen = self._auto_lux.get(area.area_id)
+        if lux is not None and seen is not None and self._any_on(area):
+            lux = seen + (lux - seen) * AUTO_LUX_SHARE  # a passing cloud doesn't move the lamps up and down
+        if lux is None:
+            self._auto_lux.pop(area.area_id, None)
+        else:
+            self._auto_lux[area.area_id] = lux
+        there = [x for x in self._auto_lamps(area) or area.lights if x in self._light_attrs(area)]
+        return self.room_target(area, now, s, lux=lux, curve=self.lit_curve(area, there))
+
     @callback
-    def _follow_auto(self, area: Area, now: datetime) -> None:
+    def _follow_auto(self, area: Area, now: datetime, lamps: list[str] | None = None) -> None:
         """The Automatic mood: lit lights move gently towards what the light outside asks for - brightness too."""
-        t = self.room_target(area, now)
-        for light in area.lights:
+        lamps = area.lights if lamps is None else lamps
+        if not any((st := self.hass.states.get(x)) and st.state == STATE_ON for x in lamps):
+            return
+        t = self.auto_target(area, now)
+        for light in lamps:
             rt, st = self.lights.get(light), self.hass.states.get(light)
             if not rt or not st or st.state != STATE_ON or self._held(rt):
                 continue
@@ -1680,14 +1806,21 @@ class Engine:
 
     @callback
     def _light_changed(self, light: str, old: State | None, new: State | None) -> None:
+        if new and new.attributes.get("entity_id") and light not in self.disc.groups:
+            self._schedule_refresh()  # its bulbs answer again: a light group, not a lamp of its own
         if not old or not new or old.state in _BAD or new.state in _BAD or not self._meaningful(old, new):
             return
         rt = self.lights[light]
-        if self._own(light, new):
+        if self._own(light, new, old):
             return
         ctx = new.context
         area = self.disc.areas[self._light_area[light]]
-        self._end_mood(area.area_id)  # a change by hand or by another automation ends the mood
+        self.lamp_mood.pop(light, None)
+        # A change by hand or by another automation ends the mood. Automatic goes on for the room when a person only
+        # changes a lamp: that lamp is left alone for a while (the hold below), the others keep following the day.
+        if ctx.parent_id or self.active_mood.get(area.area_id) != moods.AUTO or not any(
+                (st := self.hass.states.get(x)) and st.state == STATE_ON for x in area.lights):
+            self._end_mood(area.area_id)
         if not self.is_control(area.area_id) and ctx.parent_id:
             # Shadow: the old automations still run the room; their changes are not people.
             if new.state == STATE_OFF:
@@ -1709,12 +1842,30 @@ class Engine:
                 self.takeover.correction(area, light, round(b_new * 100 / 255))
         self._decide(area, light, "hold", [light], reason)
 
-    def _own(self, light: str, new: State) -> bool:
-        """Our own command (or a late report of it, e.g. a Zigbee group or transition)."""
+    def _own(self, light: str, new: State, old: State | None = None) -> bool:
+        """Our own command (or a late report of it, e.g. a Zigbee group or transition).
+
+        A bulb on its way to a mood's level reports for many seconds (Matter: 6 s and more); Home Assistant ties a
+        report to the command only for the first 5. Those after it belong to the command too while nobody is behind
+        them and the brightness is no further from what we asked for - else the bulb itself ended the mood."""
         ctx, rt = new.context, self.lights[light]
         if ctx.id in self._ctx or (ctx.parent_id and ctx.parent_id in self._ctx):
             return True
-        return time.monotonic() - rt.sent_at < OWN_ECHO_SECONDS and new.state == rt.sent_state
+        since = time.monotonic() - rt.sent_at
+        if new.state != rt.sent_state:
+            return False
+        if since < OWN_ECHO_SECONDS:
+            return True
+        if old is None or old.state != new.state or ctx.user_id or ctx.parent_id \
+                or since > LATE_ECHO_SECONDS + float(rt.sent_data.get("transition") or 0):
+            return False
+        goal = rt.sent_data.get("brightness")
+        if goal is None and "brightness_pct" in rt.sent_data:
+            goal = rt.sent_data["brightness_pct"] * 2.55
+        now, was = new.attributes.get("brightness"), old.attributes.get("brightness")
+        if goal is None or not isinstance(now, (int, float)) or not isinstance(was, (int, float)):
+            return goal is None and now == was
+        return abs(now - goal) <= max(abs(was - goal), 5)
 
     @staticmethod
     def _meaningful(old: State, new: State) -> bool:
@@ -1787,30 +1938,6 @@ class Engine:
         await self.store.async_save(self._store_data())
         self._notify()
 
-    def mood_lamps(self, area_id: str, key: str) -> list[str] | None:
-        """The lamps the owner picked for a mood in a room - None: every lamp (nothing picked)."""
-        picked = self.mood_lights.get(area_id, {}).get(key)
-        return list(picked) if picked else None
-
-    async def async_set_mood_lamps(self, area_id: str, mood: str, lights: list[str] | None) -> None:
-        """Pick the lamps a mood sets in a room; None or every lamp: back to all of them. A lamp that is away (a
-        Christmas tree packed up) stays picked - it is there again next December."""
-        area = self.area_or_raise(area_id)
-        found = moods.find(mood, self.own_moods.get(area_id, {}))
-        if not found:
-            raise ServiceValidationError(f"No mood called {mood!r} in {area.name}")
-        mood = found[0]
-        room = self.mood_lights.setdefault(area_id, {})
-        keep = [x for x in (lights or []) if x in area.lights or x in room.get(mood, [])]
-        if not keep or set(area.lights) <= set(keep):
-            room.pop(mood, None)
-        else:
-            room[mood] = keep
-        if not room:
-            self.mood_lights.pop(area_id, None)
-        await self.store.async_save(self._store_data())
-        self._notify()
-
     def film_plan(self, area: Area, attrs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]] | None:
         """Film the way the owner's TV evening does it in this room (their lights and levels), else None."""
         learned = {x: d for light, d in self.extra.film.items()
@@ -1839,14 +1966,17 @@ class Engine:
         return plan or None
 
     @callback
-    def apply_mood(self, area_id: str, wanted: str, by: str = "you") -> str:
+    def apply_mood(self, area_id: str, wanted: str, by: str = "you", lights: list[str] | None = None) -> str:
         """Apply a built-in or own mood (explicit user action, also in shadow mode). Returns the mood's key.
 
         by: you (a person: the select, an action, a scene, Assist), button, or tv (the TV routine).
+        lights: only these lamps now - the room's own mood stays, and nothing is remembered about the mood.
         """
         area = self.area_or_raise(area_id)
         if wanted.strip().casefold() == moods.NONE:
             self._end_mood(area_id)
+            for light in area.lights:
+                self.lamp_mood.pop(light, None)
             return moods.NONE
         own = self.own_moods.get(area_id, {})
         found = moods.find(wanted, own)
@@ -1863,15 +1993,21 @@ class Engine:
                 x: (built[x] if "color" in circadian.capabilities(attrs.get(x, {})) else d) for x, d in learned_film.items()}
         elif built_in and key == moods.AUTO:
             # Every light of the room as the light outside says now; _drift keeps it following
-            t = self.room_target(area)
+            self._auto_lux.pop(area_id, None)
+            t = self.auto_target(area)
             plan = {x: circadian.payload(t, a) for x, a in attrs.items()}
         elif built_in:
             plan = dict(moods.builtin_payloads(moods.BUILTIN[key], attrs))
         else:
             plan = moods.own_payloads(own[key], attrs)
-        # Only the lamps the owner picked for this mood in this room; the others are left as they are
-        if (picked := self.mood_lamps(area_id, key)) is not None:
-            plan = {x: d for x, d in plan.items() if x in picked}
+        if built_in and (look := self.mood_looks.get(area_id, {}).get(key)):
+            # The owner's own version of it; a lamp that wasn't there when they saved it keeps the built-in look
+            plan = {**plan, **moods.own_payloads(look, attrs)}
+        part = lights is not None
+        if part:
+            plan = {x: d for x, d in plan.items() if x in lights}
+            if not plan:
+                raise ServiceValidationError(f"None of these lamps in {area.name} can be reached")
         control = self.is_control(area_id)
         self._cancel_warning_quietly(area_id)
         self.signals.forget(area_id)  # the mood's own colour replaces a price tint or a pulse
@@ -1889,7 +2025,16 @@ class Engine:
                 rt.ours = True
             else:
                 rt.shadow_ours = True
-        self.active_mood[area_id] = key
+        for light in (plan if part else area.lights):
+            self.lamp_mood.pop(light, None)
+            if part:
+                self.lamp_mood[light] = key
+        if part and set(self._light_attrs(area)) <= set(lights or []):
+            part = False  # every lamp there is: the whole room
+            for light in area.lights:
+                self.lamp_mood.pop(light, None)
+        if not part:
+            self.active_mood[area_id] = key
         if by in ("you", "button"):
             self.routines.mood_by_person_at[area_id] = dt_util.utcnow()
             self.routines.film.pop(area_id, None)  # a person's mood: the TV no longer brings the room back
@@ -1961,6 +2106,7 @@ class Engine:
             for p, v in points.items():
                 if p != "0":
                     self._lamp_point(a_id, int(p), v - dark, dark, weight=1.0)
+                    self._set_point(a_id, lights, int(p), v - dark, weight=1.0)
             await self.store.async_save(self._store_data())
             seen = not self.sensor_blind(area)
             self._decide(area, "light_test", "skip", lights,
@@ -2031,12 +2177,22 @@ class Engine:
         name = " ".join(name.split())
         if not name or len(name) > moods.MAX_NAME:
             raise ServiceValidationError(f"A mood name needs 1–{moods.MAX_NAME} characters")
-        if moods.clash(name):
-            raise ServiceValidationError(f"{name!r} is a built-in mood: pick another name")
+        built = moods.find(name, {})
+        if name.casefold() == moods.NONE or (built and built[0] == moods.AUTO):
+            raise ServiceValidationError(f"{name!r} can't be saved: pick another name")
         states = {light: (st.state, dict(st.attributes)) for light in area.lights if (st := self.hass.states.get(light))}
         snap = moods.snapshot(states)
         if not snap:
             raise ServiceValidationError(f"No lights in {area.name} to save")
+        for light in area.lights:
+            self.lamp_mood.pop(light, None)
+        if built:
+            # "Cosy" the way the room looks now: the owner's own version, until they ask for the original again
+            self.mood_looks.setdefault(area_id, {})[built[0]] = snap
+            self.active_mood[area_id] = built[0]
+            await self.store.async_save(self._store_data())
+            self._notify()
+            return built[0]
         own = self.own_moods.setdefault(area_id, {})
         for old in [n for n in own if n.casefold() == name.casefold()]:
             del own[old]  # same name, other case: replace
@@ -2050,6 +2206,13 @@ class Engine:
         area = self.area_or_raise(area_id)
         own = self.own_moods.get(area_id, {})
         found = moods.find(name, own)
+        if found and found[1] and found[0] in self.mood_looks.get(area_id, {}):
+            del self.mood_looks[area_id][found[0]]  # back to the original
+            if self.active_mood.get(area_id) == found[0]:
+                self.active_mood.pop(area_id)
+            await self.store.async_save(self._store_data())
+            self._notify()
+            return
         if not found or found[1]:
             raise ServiceValidationError(f"No own mood called {name!r} in {area.name}")
         del own[found[0]]
@@ -2085,13 +2248,20 @@ class Engine:
 
     @callback
     def set_room(self, area_id: str, *, on: bool | None = None, brightness_pct: int | None = None,
-                 kelvin: int | None = None) -> None:
-        """The card's room toggle and sliders: an explicit action, also in shadow mode, with a manual hold."""
+                 kelvin: int | None = None, lights: list[str] | None = None) -> None:
+        """The card's room toggle and sliders: an explicit action, also in shadow mode, with a manual hold.
+
+        lights: only these lamps; Automatic then goes on for the others."""
         area = self.area_or_raise(area_id)
-        attrs = self._light_attrs(area)
+        attrs = {x: a for x, a in self._light_attrs(area).items() if lights is None or x in lights}
+        if lights is not None and not attrs:
+            raise ServiceValidationError(f"None of these lamps in {area.name} can be reached")
         lit = [light for light in attrs if self.hass.states.get(light).state == STATE_ON]  # type: ignore[union-attr]
         self._cancel_warning_quietly(area_id)
-        self._end_mood(area_id)
+        for light in attrs:
+            self.lamp_mood.pop(light, None)
+        if lights is None or self.active_mood.get(area_id) != moods.AUTO:
+            self._end_mood(area_id)
         self.signals.forget(area_id)
         if on is False or brightness_pct == 0:
             targets = sorted(attrs)
@@ -2102,7 +2272,7 @@ class Engine:
                 rt.blocked = True  # like switching off by hand: stays off until the room has been empty
             self._decide(area, "card", "turn_off", targets, "switched off by you")
             return
-        targets = lit or sorted(attrs)
+        targets = lit if lit and lights is None else sorted(attrs)
         base: circadian.Target | None = None
         if on and not lit and brightness_pct is None and kelvin is None:
             s = self.settings(area)
@@ -2160,6 +2330,8 @@ class Engine:
                           "effects": [x for x in (a.get("effect_list") or []) if str(x).strip().lower() not in NO_EFFECT][:40],
                           "away": not st or st.state in _BAD})
         lamps += [{**x, "members": [x["entity_id"]]} for x in lights if x["entity_id"] not in shown]
+        for x in lamps:
+            x["gone"] = x["away"] and all(self._long_away(m) for m in x["members"])
         lamps.sort(key=lambda x: str(x["name"]).casefold())
         kel = [x for x in lights if "color_temp" in x["caps"]]
         built = [{"key": k, "name": moods.name_of(k, language), "icon": moods.BUILTIN[k].icon,
@@ -2177,7 +2349,8 @@ class Engine:
             "max_kelvin": max((x["max_kelvin"] or 6500 for x in kel), default=6500),
             "mood": self.active_mood.get(area.area_id),
             "moods": built + own,
-            "mood_lights": {k: list(v) for k, v in self.mood_lights.get(area.area_id, {}).items()},
+            "changed_moods": sorted(self.mood_looks.get(area.area_id, {})),
+            "lamp_moods": {x: self.lamp_mood[x] for x in area.lights if x in self.lamp_mood},
             "mood_entity": entity_ids.get(f"{area.area_id}_mood"),
             "control_entity": entity_ids.get(f"{area.area_id}_control"),
         }
@@ -2227,6 +2400,7 @@ class Engine:
         now = time.monotonic()
         for light in lights:
             self.lights[light].sent_at, self.lights[light].sent_state = now, expect
+            self.lights[light].sent_data = {k: v for k, v in data.items() if k != "entity_id"}
         self.hass.async_create_task(
             self.hass.services.async_call("light", service, data, blocking=False, context=ctx)
         )

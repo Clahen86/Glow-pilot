@@ -3,28 +3,26 @@
 
 const TEXT = {
   en: {
-    moods: "Moods", save: "Save mood", name: "Name of the mood", ok: "Save", cancel: "Cancel",
+    moods: "Moods", save: "Save the light", name: "New name", ok: "Save", cancel: "Cancel",
     del: "Delete", keep: "Keep", delQ: (n) => `Delete “${n}”?`, off: "Off", allOn: "All on",
     nOn: (a, b) => `${a} of ${b} on`, bright: "Brightness", warm: "Warmth",
     shadow: "Shadow mode – Glow Pilot only watches here. Moods and sliders still work.",
     control: "Glow Pilot runs the lights here", noRoom: (a) => `Glow Pilot has no room called “${a}” with lights.`,
     noArea: "Pick a room: area: living_room", loading: "Loading…", notLoaded: "Glow Pilot is not set up yet.",
     rooms: "Lights", roomsOn: (a, b) => `${a} of ${b} rooms on`, lights: (n) => (n === 1 ? "1 light" : `${n} lights`),
-    lamps: "Lamps", lampsIn: (m) => `Lamps in ${m}`, pickHint: "Tap the lamps this mood should set – the others are left as they are",
-    all: "All", done: "Done", effect: "Effect", colour: "Colour", on: "On", markHint: (n) => `${n === 1 ? "1 lamp" : `${n} lamps`} marked – tap a mood, and from now on it sets only ${n === 1 ? "this lamp" : "these lamps"}`, unmark: "Unmark",
-    some: (a, b) => `${a} of ${b} lamps`,
+    lamps: "Lamps", all: "All", done: "Done", effect: "Effect", colour: "Colour", on: "On", moodFor: (n) => `Mood for ${n}`,
+    away: "Not connected", saveIn: "Save the light as it is now in", resetQ: "Bring back the original", resetB: (n) => `Original ${n}`,
   },
   da: {
-    moods: "Stemninger", save: "Gem stemning", name: "Navn på stemningen", ok: "Gem", cancel: "Annuller",
+    moods: "Stemninger", save: "Gem lyset", name: "Nyt navn", ok: "Gem", cancel: "Annuller",
     del: "Slet", keep: "Behold", delQ: (n) => `Slet „${n}“?`, off: "Slukket", allOn: "Alle tændt",
     nOn: (a, b) => `${a} af ${b} tændt`, bright: "Lysstyrke", warm: "Varme",
     shadow: "Skyggetilstand – Glow Pilot kigger kun med her. Stemninger og skydere virker stadig.",
     control: "Glow Pilot styrer lyset her", noRoom: (a) => `Glow Pilot har intet rum med lys, der hedder „${a}“.`,
     noArea: "Vælg et rum: area: stue", loading: "Henter…", notLoaded: "Glow Pilot er ikke sat op endnu.",
     rooms: "Lys", roomsOn: (a, b) => `${a} af ${b} rum tændt`, lights: (n) => (n === 1 ? "1 lys" : `${n} lys`),
-    lamps: "Lamper", lampsIn: (m) => `Lamper i ${m}`, pickHint: "Tryk på de lamper, stemningen skal sætte – de andre bliver som de er",
-    all: "Alle", done: "Færdig", effect: "Effekt", colour: "Farve", on: "Tændt", markHint: (n) => `${n === 1 ? "1 lampe" : `${n} lamper`} markeret – tryk på en stemning, så sætter den fremover kun ${n === 1 ? "denne lampe" : "disse lamper"}`, unmark: "Fjern markering",
-    some: (a, b) => `${a} af ${b} lamper`,
+    lamps: "Lamper", all: "Alle", done: "Færdig", effect: "Effekt", colour: "Farve", on: "Tændt", moodFor: (n) => `Stemning for ${n}`,
+    away: "Uden forbindelse", saveIn: "Gem lyset, som det er nu, i", resetQ: "Få den oprindelige tilbage", resetB: (n) => `Oprindelig ${n}`,
   },
 };
 // Zigbee bulbs list their identify blinks as effects ("blink", "okay" …): not a light show, never offered
@@ -177,7 +175,6 @@ const BASE_CSS = `
       radial-gradient(70% 45% at 30% -2%, rgba(var(--g2), calc(.26 * var(--gi))), transparent 70%),
       var(--dp-corner, radial-gradient(120% 70% at 100% 108%, rgba(120, 38, 84, .32), transparent 62%)),
       var(--dp-base, linear-gradient(165deg, #2f1d20 0%, #24161b 55%, #1b1016 100%));
-    transition: background .6s ease;
   }
   .msg { padding: 18px; color: var(--gp-muted); }
   button { font: inherit; color: inherit; }
@@ -225,7 +222,7 @@ const CARD_CSS = `${BASE_CSS}
   .spot .beam {
     position: absolute; left: 50%; top: calc(var(--h) - 14px); width: 170px; height: 150px; transform: translateX(-50%);
     background: radial-gradient(45% 42% at 50% 10%, rgba(var(--c), calc(.7 * var(--gi))), transparent 72%);
-    filter: blur(2px);
+    -webkit-mask: linear-gradient(transparent, #000 14%); mask: linear-gradient(transparent, #000 14%);
     pointer-events: none; opacity: 0; transition: opacity .5s;
   }
   .lit .spot .lens {
@@ -279,7 +276,7 @@ const CARD_CSS = `${BASE_CSS}
   }
   .mood:hover { border-color: rgba(255, 235, 220, .22); }
   .mood:active { transform: scale(.96); }
-  .mood .mi { display: grid; place-items: center; color: var(--ic); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ic) 55%, transparent)); }
+  .mood .mi { display: grid; place-items: center; color: var(--ic); background: radial-gradient(closest-side, color-mix(in srgb, var(--ic) 22%, transparent), transparent); }
   .mood .mi ha-icon { --mdc-icon-size: 34px; }
   .mood .ml {
     font-size: 14px; font-weight: 500; line-height: 1.2; max-width: 100%; padding: 0 4px; box-sizing: border-box; color: var(--gp-text);
@@ -292,7 +289,7 @@ const CARD_CSS = `${BASE_CSS}
     box-shadow: 0 0 18px rgba(255, 190, 60, .55), inset 0 0 18px rgba(255, 200, 90, .28), inset 0 1px 0 rgba(255,255,255,.2);
   }
   .mood.add { background: rgba(255, 255, 255, .055); --ic: #f3e6da; }
-  .mood.add .mi { filter: none; }
+  .mood.add .mi { background: none; }
   .mood.add .mi ha-icon { --mdc-icon-size: 32px; }
   .mood .del {
     position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0;
@@ -311,13 +308,18 @@ const CARD_CSS = `${BASE_CSS}
     background: rgba(255, 255, 255, .10); color: var(--gp-text); }
   .btn.pri { background: linear-gradient(90deg, #ffa21f, var(--gp-amber)); color: #2a1606; }
   .btn.warn { background: #c8473a; color: #fff; }
+  .lampt { min-height: 74px; }
   .lampt.off { opacity: .72; }
+  .lampt.away { opacity: .45; cursor: default; border-style: dashed; }
+  .lampt.away:active { transform: none; }
+  .lampt small { font-size: 11px; line-height: 1.15; text-align: center; color: var(--gp-muted); }
+  .lab { font-size: 13px; color: var(--gp-muted); }
+  .savebox { display: flex; flex-direction: column; gap: 10px; }
+  .savebox .pill { min-height: 44px; font-size: 14px; }
   .lampt .mi ha-icon { --mdc-icon-size: 30px; }
   .lampt .rb { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: #2a1606;
     background: conic-gradient(#ff5e7e, #ffd34d, #3ddc84, #4dc3ff, #b57bff, #ff5e7e); }
   .lampt .rb ha-icon { --mdc-icon-size: 24px; }
-  .markbar { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--gp-muted); line-height: 1.35; }
-  .markbar span { flex: 1; }
   .lgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .lt { position: relative; display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 10px 12px 12px; box-sizing: border-box;
     border-radius: 18px; cursor: pointer; text-align: left; color: var(--gp-text); font: inherit; -webkit-tap-highlight-color: transparent;
@@ -356,7 +358,6 @@ const CARD_CSS = `${BASE_CSS}
   .pill.on::before { content: "✓"; color: var(--gp-gold); font-weight: 700; }
   .pill.fxp.on::before { content: none; }
   .pill .g { width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(#ff5e7e, #ffd34d, #3ddc84, #4dc3ff, #b57bff, #ff5e7e); }
-  .mood .few { position: absolute; left: 8px; top: 6px; font-size: 11px; color: var(--gp-muted); }
   .foot { display: var(--dp-gp-foot, block); text-align: center; font-size: 13px; color: var(--gp-faint); padding: 2px 8px 0; line-height: 1.35; }
   .compact { padding: 10px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
   .compact::-webkit-scrollbar { display: none; }
@@ -365,11 +366,86 @@ const CARD_CSS = `${BASE_CSS}
   .compact .mood .ml { font-size: 13px; }
 `;
 
+/** Make what is shown look like `html`, changing only what differs: a bulb reporting its way through a fade moves a
+ *  number and a colour, it doesn't build the whole card (styles, icons, sliders) again. */
+function patch(root, html) {
+  const next = document.createElement("template");
+  next.innerHTML = html;
+  morph(root, next.content);
+}
+
+function morph(from, to) {
+  const a = [...from.childNodes], b = [...to.childNodes];
+  b.forEach((n, i) => {
+    const o = a[i];
+    if (!o) { from.appendChild(n); return; }
+    if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName || (o.nodeName === "INPUT" && o.name !== n.name)) { o.replaceWith(n); return; }
+    if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+    if (o.nodeName === "STYLE") { if (o.textContent !== n.textContent) o.textContent = n.textContent; return; }
+    for (const x of [...o.attributes]) if (!n.hasAttribute(x.name)) o.removeAttribute(x.name);
+    for (const x of n.attributes) if (o.getAttribute(x.name) !== x.value) o.setAttribute(x.name, x.value);
+    if (o.nodeName === "INPUT") { if (o.value !== n.value) o.value = n.value; return; }
+    if (o.nodeName !== "HA-ICON") morph(o, n); // (an icon draws itself from its name)
+  });
+  a.slice(b.length).forEach((o) => o.remove());
+}
+
+const DRAW_MS = 350; // while lights fade they report many times a second: draw at most this often
+const GHOST_MS = 5000; // what was tapped is shown at once, and this long at most while the lights catch up
+
 class GlowBase extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (!this._rooms && !this._loading) this._load();
-    else this._render();
+    else this._soon();
+  }
+
+  /** Draw now, or as soon as the last drawing is long enough ago. A tap is always drawn at once (_render(true)). */
+  _soon() {
+    if (this._drawTimer) return;
+    const wait = DRAW_MS - (Date.now() - (this._drawn || 0));
+    if (wait <= 0) { this._drawn = Date.now(); this._render(); return; }
+    this._drawTimer = setTimeout(() => { this._drawTimer = null; this._drawn = Date.now(); this._render(); }, wait);
+  }
+
+  /** Show what was tapped before Home Assistant and the lights have answered: entity -> {state, attributes}. */
+  _ghost(list) {
+    const until = Date.now() + GHOST_MS;
+    this._ghosts = { ...(this._ghosts || {}) };
+    for (const [id, g] of list) this._ghosts[id] = { attributes: {}, ...g, until };
+    clearTimeout(this._ghostTimer);
+    this._ghostTimer = setTimeout(() => { this._ghosts = null; this._render(true); }, GHOST_MS + 50);
+    this._render(true);
+  }
+
+  /** Home Assistant's states with what was tapped on top, until the real ones say the same. */
+  get _view() {
+    if (!this._ghosts) return this._hass;
+    const states = { ...this._hass.states };
+    for (const [id, g] of Object.entries(this._ghosts)) {
+      const s = states[id], a = s?.attributes || {}, w = g.attributes;
+      const there = s && s.state === g.state && Object.keys(w).every((k) => Math.abs((a[k] ?? -1e6) - w[k]) <= (k === "brightness" ? 6 : 60));
+      if (!s || there || Date.now() > g.until) delete this._ghosts[id];
+      else states[id] = { ...s, state: g.state, attributes: { ...a, ...w } };
+    }
+    if (!Object.keys(this._ghosts).length) this._ghosts = null;
+    return { ...this._hass, states };
+  }
+
+  /** The lamps of a room (or the picked ones, and the groups they make up) as they will be. */
+  _ghostLights(room, { on, pct, kelvin }, picked) {
+    const now = (id) => this._hass.states[id];
+    let ids = (picked || room.lights.map((l) => l.entity_id)).filter((id) => now(id) && now(id).state !== "unavailable");
+    const lit = ids.filter((id) => now(id).state === "on");
+    if (!picked && on === undefined && lit.length) ids = lit;
+    const off = on === false || pct === 0, set = new Set(ids);
+    const groups = (room.lamps || []).filter((l) => l.members.length > 1 && l.members.some((m) => set.has(m))).map((l) => l.entity_id);
+    this._ghost([...ids, ...groups].filter(now).map((id) => {
+      const a = now(id).attributes, attributes = {};
+      if (!off && pct !== undefined && typeof a.brightness === "number") attributes.brightness = Math.round(pct * 2.55);
+      if (!off && kelvin !== undefined && typeof a.color_temp_kelvin === "number") attributes.color_temp_kelvin = kelvin;
+      return [id, { state: off ? "off" : "on", attributes }];
+    }));
   }
 
   get hass() {
@@ -427,6 +503,7 @@ class GlowBase extends HTMLElement {
       return true;
     } catch (err) {
       this._error = err?.message || String(err);
+      this._ghosts = null; // it didn't happen: back to how it is
       clearTimeout(this._errTimer);
       this._errTimer = setTimeout(() => {
         this._error = "";
@@ -461,7 +538,7 @@ class GlowPilotCard extends GlowBase {
   setConfig(config) {
     if (!config || !config.area) throw new Error("area is required (area: living_room)");
     this._cfg = { compact: false, ...config };
-    this._ui = this._ui || { adding: false, confirm: null, draft: "", marked: [] };
+    this._ui = this._ui || { adding: false, confirm: null, draft: "", sel: null };
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
@@ -486,6 +563,11 @@ class GlowPilotCard extends GlowBase {
     if (this._hass) this._render(true);
   }
 
+  disconnectedCallback() {
+    clearTimeout(this._selTimer);
+    if (this._ui) this._ui = { ...this._ui, sel: null };
+  }
+
   getCardSize() {
     return this._cfg?.compact ? 2 : 7;
   }
@@ -504,10 +586,11 @@ class GlowPilotCard extends GlowBase {
     const room = this._room;
     if (!this._rooms || !room) {
       const msg = !this._rooms ? t.loading : !this._loaded ? t.notLoaded : t.noRoom(this._cfg.area);
-      this.shadowRoot.innerHTML = `<style>${CARD_CSS}</style><ha-card><div class="msg">${esc(msg)}</div></ha-card>`;
+      patch(this.shadowRoot, `<style>${CARD_CSS}</style><ha-card><div class="msg">${esc(msg)}</div></ha-card>`);
       return;
     }
-    const st = live(this._hass, room);
+    const view = (this._v = this._view);
+    const st = live(view, room);
     // New own moods (or deleted ones) seen on the select: fetch the room again for names and icons.
     const known = ["none", ...room.moods.map((m) => m.key)];
     if (st.options && JSON.stringify(st.options) !== JSON.stringify(known) && !this._refetching) {
@@ -521,15 +604,20 @@ class GlowPilotCard extends GlowBase {
         });
     }
     const sig = JSON.stringify([st.sig, this._ui, this._error, room.moods.length, this._cfg]);
-    if (!force && (sig === this._sig || this._busy())) return;
+    if (!force && sig === this._sig) return;
+    if (!force && this._busy()) { this._soon(); return; }
     this._sig = sig;
     const active = room.moods.find((m) => m.key === st.mood);
     const vars = glowVars(st.glow);
-    const moodTiles = room.moods.map((m) => this._tile(m, st.mood === m.key)).join("");
+    const lamps = this._cfg.compact ? [] : this._here(room);
+    const sel = lamps.find((l) => l.entity_id === this._ui.sel && !l.away) || null;
+    const lampMoods = room.lamp_moods || {};
+    const shown = sel && sel.members.some((m) => lampMoods[m]) ? lampMoods[sel.members.find((m) => lampMoods[m])] : st.mood;
+    const moodTiles = room.moods.map((m) => this._tile(m, shown === m.key)).join("");
 
     if (this._cfg.compact) {
-      this.shadowRoot.innerHTML = `<style>${CARD_CSS}</style>
-        <ha-card style="${vars}"><div class="compact">${moodTiles}</div></ha-card>`;
+      patch(this.shadowRoot, `<style>${CARD_CSS}</style>
+        <ha-card style="${vars}"><div class="compact">${moodTiles}</div></ha-card>`);
       return;
     }
 
@@ -543,49 +631,48 @@ class GlowPilotCard extends GlowBase {
     const ui = this._ui;
     let bar = "";
     if (ui.adding) {
-      bar = `<form class="bar"><input name="mood" maxlength="40" autocomplete="off" placeholder="${esc(t.name)}" value="${esc(ui.draft)}">
+      const into = room.moods.filter((m) => m.key !== "auto"), changed = into.filter((m) => (room.changed_moods || []).includes(m.key));
+      bar = `<div class="savebox"><div class="lab">${esc(t.saveIn)}</div>
+        <div class="pills">${into.map((m) => `<button class="pill" data-into="${esc(m.key)}"><ha-icon icon="${esc(moodLook(m).icon)}"></ha-icon>${esc(m.name)}</button>`).join("")}</div>
+        <form class="bar"><input name="mood" maxlength="40" autocomplete="off" placeholder="${esc(t.name)}" value="${esc(ui.draft)}">
         <button class="btn pri" type="submit">${esc(t.ok)}</button>
-        <button class="btn" type="button" data-act="cancel">${esc(t.cancel)}</button></form>`;
+        <button class="btn" type="button" data-act="cancel">${esc(t.cancel)}</button></form>
+        ${changed.length ? `<div class="lab">${esc(t.resetQ)}</div><div class="pills">${changed.map((m) => `<button class="pill" data-orig="${esc(m.key)}"><ha-icon icon="mdi:restore"></ha-icon>${esc(t.resetB(m.name))}</button>`).join("")}</div>` : ""}</div>`;
     } else if (ui.confirm) {
       bar = `<div class="bar"><span class="q">${esc(t.delQ(ui.confirm))}</span>
         <button class="btn warn" data-act="del-yes">${esc(t.del)}</button>
         <button class="btn" data-act="del-no">${esc(t.keep)}</button></div>`;
     }
     const spot = (cls) => `<div class="spot ${cls}"><i class="can"></i><i class="lens"></i><i class="beam"></i></div>`;
-    this.shadowRoot.innerHTML = `<style>${CARD_CSS}</style>
+    patch(this.shadowRoot, `<style>${CARD_CSS}</style>
       <ha-card style="${vars}"><div class="wrap">
         <div class="head ${st.on ? "lit" : ""}">
           <div class="spots" aria-hidden="true">${spot("s1")}${st.total > 1 ? spot("s2") : ""}</div>
           <div class="titles"><div class="name">${esc(room.name)}</div><div class="sub">${esc(sub)}</div></div>
           <button class="switch ${st.on ? "on" : ""}" data-act="toggle" role="switch" aria-checked="${st.on ? "true" : "false"}" aria-label="${esc(room.name)}"></button>
         </div>
-        ${room.has_brightness ? `<div class="ctl b">
+        ${this._lampsHtml(room, lamps, sel, t)}
+        ${sel ? this._lampSheet(room, sel, t) : ""}
+        ${!sel && room.has_brightness ? `<div class="ctl b">
           <div class="row"><ha-icon icon="mdi:brightness-5"></ha-icon>${esc(t.bright)}<span class="v" data-v="b">${pct} %</span></div>
           <div class="track"><div class="rail"><div class="fill" style="width:calc(15px + (100% - 30px) * ${pct} / 100)"></div></div>
             <input type="range" name="b" min="0" max="100" step="1" value="${pct}" aria-label="${esc(t.bright)}">
             <div class="knob" style="--p:${pct}"></div></div>
         </div>` : ""}
-        ${room.has_kelvin ? `<div class="ctl k">
+        ${!sel && room.has_kelvin ? `<div class="ctl k">
           <div class="row"><ha-icon icon="mdi:thermometer"></ha-icon>${esc(t.warm)}<span class="v" data-v="k">${st.kelvin ? `${kel} K` : "–"}</span></div>
           <div class="track"><div class="rail"></div>
             <input type="range" name="k" min="${kMin}" max="${kMax}" step="50" value="${kel}" aria-label="${esc(t.warm)}">
             <div class="knob" style="--p:${kPos}"></div></div>
         </div>` : ""}
+        ${sel ? `<div class="lab">${esc(t.moodFor(this._lampName(room, sel)))}</div>` : ""}
         <div class="moods" role="group" aria-label="${esc(t.moods)}">${moodTiles}
           <div class="mood add" role="button" tabindex="0" data-act="add"><span class="mi"><ha-icon icon="mdi:plus-circle-outline"></ha-icon></span><span class="ml">${esc(t.save)}</span></div>
         </div>
         ${bar}
-        ${this._lampsHtml(room, t)}
         ${this._error ? `<div class="err">${esc(this._error)}</div>` : ""}
         <div class="foot">${esc(st.mode === "control" ? t.control : t.shadow)}</div>
-      </div></ha-card>`;
-    if (ui.adding) {
-      const input = this.shadowRoot.querySelector(".bar input");
-      if (input && this._focusInput) {
-        input.focus();
-        this._focusInput = false;
-      }
-    }
+      </div></ha-card>`);
   }
 
   _lampName(room, l) {
@@ -611,30 +698,45 @@ class GlowPilotCard extends GlowBase {
   }
 
   _lampLook(l) {
-    const s = this._hass.states[l.entity_id], a = s?.attributes || {}, on = s?.state === "on";
+    const s = (this._v || this._hass).states[l.entity_id], a = s?.attributes || {}, on = s?.state === "on";
     const fx = on && a.effect && realFx([a.effect]).length > 0 && realFx(a.effect_list).length > 0;
     const rgb = lightRgb(a) || AMBER, lc = vivid(lift(rgb, 0.15)).join(",");
     const pct = on ? Math.max(1, Math.round((a.brightness ?? 255) / 2.55)) : 0;
     return { s, a, on, fx, lc, pct };
   }
 
-  /** The room's lamps as tiles (a light group as one): the round icon turns it on or off, the rest of the tile opens
-   *  its own controls. A lamp that is away (a Christmas tree packed up) isn't shown - it comes back by itself. */
-  _lampsHtml(room, t) {
-    const here = this._lamps(room).filter((l) => { const s = this._hass.states[l.entity_id]; return !l.away && s && s.state !== "unavailable"; });
-    if (!here.length) return "";
-    const marked = (this._ui.marked || []).filter((x) => here.some((l) => l.entity_id === x));
+  /** The lamps to show: one that doesn't answer is shown as not connected for a week, then hidden until it is back. */
+  _here(room) {
+    return this._lamps(room).map((l) => { const s = this._hass.states[l.entity_id]; return { ...l, away: !s || s.state === "unavailable" }; })
+      .filter((l) => !l.away || !l.gone).sort((a, b) => a.away - b.away);
+  }
+
+  /** What you steer: "All" (the whole room, from the start) or one lamp - a light group counts as one. */
+  _lampsHtml(room, here, sel, t) {
+    if (here.length < 2) return "";
     const tile = (l) => {
-      const k = this._lampLook(l), name = esc(this._lampName(room, l)), sel = marked.includes(l.entity_id);
+      const k = this._lampLook(l), name = esc(this._lampName(room, l)), on = sel?.entity_id === l.entity_id;
       const ic = k.on ? `rgb(${k.lc})` : "#8a7d78", t1 = k.on ? `rgba(${k.lc},.55)` : "rgba(255,255,255,.04)";
-      const icon = `<ha-icon icon="${this._lampIcon(l, k.a)}"></ha-icon>`;
-      return `<div class="mood lampt ${sel ? "active" : ""} ${k.on ? "" : "off"}" role="button" tabindex="0" aria-pressed="${sel}" data-open="${esc(l.entity_id)}" style="--t1:${t1};--t2:#2a1a22;--ic:${ic}">
-        <span class="mi">${k.fx ? `<span class="rb">${icon}</span>` : icon}</span><span class="ml ${Math.max(...String(name).split(/\s+/).map((w) => w.length)) > 8 ? "long" : ""}">${name}</span></div>`;
+      const icon = `<ha-icon icon="${l.away ? "mdi:lightbulb-off-outline" : this._lampIcon(l, k.a)}"></ha-icon>`;
+      return `<div class="mood lampt ${on ? "active" : ""} ${l.away ? "away" : k.on ? "" : "off"}" role="button" tabindex="${l.away ? -1 : 0}" aria-pressed="${on}" ${l.away ? 'aria-disabled="true"' : `data-open="${esc(l.entity_id)}"`} style="--t1:${t1};--t2:#2a1a22;--ic:${ic}">
+        <span class="mi">${k.fx ? `<span class="rb">${icon}</span>` : icon}</span><span class="ml ${Math.max(...String(name).split(/\s+/).map((w) => w.length)) > 8 ? "long" : ""}">${name}</span>${l.away ? `<small>${esc(t.away)}</small>` : ""}</div>`;
     };
-    const one = marked.length === 1 && here.find((l) => l.entity_id === marked[0]);
-    return `<div class="moods" role="group" aria-label="${esc(t.lamps)}">${here.map(tile).join("")}</div>
-      ${marked.length ? `<div class="markbar"><span>${esc(t.markHint(marked.length))}</span><button class="pill" data-act="unmark">${esc(t.unmark)}</button></div>` : ""}
-      ${one ? this._lampSheet(room, one, t) : ""}`;
+    return `<div class="moods lamps" role="group" aria-label="${esc(t.lamps)}">
+      <div class="mood lampt ${sel ? "" : "active"}" role="button" tabindex="0" aria-pressed="${!sel}" data-open="" style="--t1:rgba(var(--g),.45);--t2:#2a1a22;--ic:rgb(var(--gl))"><span class="mi"><ha-icon icon="mdi:lightbulb-group"></ha-icon></span><span class="ml">${esc(t.all)}</span></div>
+      ${here.map(tile).join("")}</div>`;
+  }
+
+  /** One lamp picked: back to "All" by itself a minute after the last touch, so the next tap is for the whole room. */
+  _select(id) {
+    clearTimeout(this._selTimer);
+    this._ui = { ...this._ui, sel: id || null, confirm: null };
+    if (id) this._selTimer = setTimeout(() => { this._ui = { ...this._ui, sel: null }; this._render(true); }, 60000);
+  }
+
+  /** The bulbs a tap is for: undefined = the whole room. */
+  get _picked() {
+    const room = this._room, l = room && this._ui.sel && this._here(room).find((x) => x.entity_id === this._ui.sel && !x.away);
+    return l ? l.members : undefined;
   }
 
   _lampSheet(room, l, t) {
@@ -648,7 +750,7 @@ class GlowPilotCard extends GlowBase {
     return `<div class="lsheet" style="--lc:${k.lc}">
       <div class="sh"><button class="big ${k.on ? "" : "off"} ${k.fx ? "fx" : ""}" data-lamp="${esc(l.entity_id)}" aria-label="${esc(this._lampName(room, l))}"><ha-icon icon="${this._lampIcon(l, a)}"></ha-icon></button>
         <span class="t"><b>${esc(this._lampName(room, l))}</b><small>${esc(!k.on ? t.off : k.fx ? String(a.effect).replace(/^\d+\s+/, "") : `${t.on} · ${k.pct} %`)}</small></span>
-        <button class="x" data-act="unmark" aria-label="${esc(t.done)}"><ha-icon icon="mdi:close"></ha-icon></button></div>
+        <button class="x" data-open="" aria-label="${esc(t.done)}"><ha-icon icon="mdi:close"></ha-icon></button></div>
       ${caps.includes("brightness") ? `<div class="ctl b"><div class="row"><ha-icon icon="mdi:brightness-5"></ha-icon>${esc(t.bright)}<span class="v" data-v="b">${k.on ? k.pct : 0} %</span></div>
         <div class="track"><div class="rail"><div class="fill" style="width:calc(15px + (100% - 30px) * ${bri} / 100)"></div></div>
         <input type="range" name="lb" min="1" max="100" step="1" value="${bri}" aria-label="${esc(t.bright)}"><div class="knob" style="--p:${bri}"></div></div></div>` : ""}
@@ -660,8 +762,9 @@ class GlowPilotCard extends GlowBase {
   }
 
   _lampCall(data) {
-    const id = (this._ui.marked || [])[0];
-    if (!id || this._ui.marked.length !== 1) return;
+    const id = this._ui.sel;
+    if (!id) return;
+    this._select(id);
     this._hass.callService("light", "turn_on", { entity_id: id, ...data }).catch((err) => { this._error = err?.message || String(err); this._render(true); });
   }
 
@@ -671,8 +774,6 @@ class GlowPilotCard extends GlowBase {
       ? `<button class="del" data-del="${esc(m.key)}" aria-label="${esc(tr(this._hass).del)}"><ha-icon icon="mdi:close"></ha-icon></button>` : "";
     return `<div class="mood ${active ? "active" : ""}" role="button" tabindex="0" aria-pressed="${active ? "true" : "false"}" data-mood="${esc(m.key)}"
       style="--t1:${esc(look.t1)};--t2:${esc(look.t2)};--ic:${esc(look.ic)}">
-      ${this._room?.mood_lights?.[m.key] && !this._cfg.compact ? (() => { const L = this._lamps(this._room), sel = new Set(this._room.mood_lights[m.key]), n = L.filter((x) => x.members.every((b) => sel.has(b))).length;
-        return `<span class="few" title="${esc(tr(this._hass).some(n, L.length))}">${n}/${L.length}</span>`; })() : ""}
       <span class="mi"><ha-icon icon="${esc(look.icon)}"></ha-icon></span><span class="ml ${Math.max(...String(m.name).split(/\s+/).map((w) => w.length)) > 8 ? "long" : ""}">${esc(m.name)}</span>${del}</div>`;
   }
 
@@ -695,14 +796,15 @@ class GlowPilotCard extends GlowBase {
     }
     const lamp = el("[data-lamp]");
     if (lamp) {
-      this._hass.callService("light", "toggle", { entity_id: lamp.dataset.lamp });
+      this._select(lamp.dataset.lamp);
+      const on = this._view.states[lamp.dataset.lamp]?.state !== "on", lights = this._picked;
+      this._ghostLights(room, { on }, lights);
+      this._call({ type: "glow_pilot/room", area_id: room.area_id, on, lights });
       return;
     }
     const open = el("[data-open]");
     if (open) {
-      const m = new Set(this._ui.marked || []);
-      if (m.has(open.dataset.open)) m.delete(open.dataset.open); else m.add(open.dataset.open);
-      this._ui = { ...this._ui, marked: [...m] };
+      this._select(open.dataset.open === this._ui.sel ? null : open.dataset.open);
       this._render(true);
       return;
     }
@@ -711,33 +813,33 @@ class GlowPilotCard extends GlowBase {
     const eff = el("[data-eff]");
     if (eff) { this._lampCall({ effect: eff.dataset.eff }); return; }
     const mood = el("[data-mood]");
-    if (mood && (this._ui.marked || []).length) {
-      // Lamps marked: from now on this mood sets only them (every lamp marked: the whole room again)
-      const marked = new Set(this._ui.marked);
-      const bulbs = this._lamps(room).filter((l) => marked.has(l.entity_id)).flatMap((l) => l.members);
-      this._ui = { ...this._ui, marked: [], confirm: null };
-      this._call({ type: "glow_pilot/mood_lamps", area_id: room.area_id, mood: mood.dataset.mood, lights: bulbs })
-        .then((ok) => ok && this._call({ type: "glow_pilot/set_mood", area_id: room.area_id, mood: mood.dataset.mood }));
-      return;
-    }
     if (mood) {
       this._ui.confirm = null;
-      this._call({ type: "glow_pilot/set_mood", area_id: room.area_id, mood: mood.dataset.mood });
+      const lights = this._picked;
+      if (lights) {
+        this._select(this._ui.sel);
+        room.lamp_moods = { ...(room.lamp_moods || {}), ...Object.fromEntries(lights.map((x) => [x, mood.dataset.mood])) };
+        this._render(true);
+      } else if (room.mood_entity) this._ghost([[room.mood_entity, { state: mood.dataset.mood }]]);
+      this._call({ type: "glow_pilot/set_mood", area_id: room.area_id, mood: mood.dataset.mood, ...(lights ? { lights } : {}) })
+        .then((ok) => { if (!ok && lights) this._load(); });
+      return;
+    }
+    const into = el("[data-into]"), orig = el("[data-orig]");
+    if (into || orig) {
+      this._ui = { ...this._ui, adding: false, draft: "" };
+      this._call(into ? { type: "glow_pilot/save_mood", area_id: room.area_id, name: into.dataset.into }
+        : { type: "glow_pilot/delete_mood", area_id: room.area_id, mood: orig.dataset.orig });
       return;
     }
     const act = el("[data-act]")?.dataset.act;
     if (!act) return;
-    if (act === "unmark") {
-      this._ui = { ...this._ui, marked: [] };
-      this._render(true);
-      return;
-    }
     if (act === "toggle") {
-      const on = live(this._hass, room).on > 0;
+      const on = live(this._view, room).on > 0;
+      this._ghostLights(room, { on: !on });
       this._call({ type: "glow_pilot/room", area_id: room.area_id, on: !on });
     } else if (act === "add") {
       this._ui = { ...this._ui, adding: true, confirm: null, draft: "" };
-      this._focusInput = true;
       this._render(true);
     } else if (act === "cancel") {
       this._ui = { ...this._ui, adding: false, draft: "" };
@@ -778,7 +880,10 @@ class GlowPilotCard extends GlowBase {
     const room = this._room;
     if (t.name === "lb" || t.name === "lk") {
       this._dragUntil = Date.now() + 1200;
-      this._lampCall(t.name === "lb" ? { brightness_pct: Number(t.value) } : { color_temp_kelvin: Number(t.value) });
+      this._select(this._ui.sel);
+      this._ghostLights(room, t.name === "lb" ? { pct: Number(t.value) } : { kelvin: Number(t.value) }, this._picked);
+      this._call({ type: "glow_pilot/room", area_id: room.area_id, lights: this._picked,
+        ...(t.name === "lb" ? { brightness_pct: Number(t.value) } : { kelvin: Number(t.value) }) });
       return;
     }
     if (!room || (t.name !== "b" && t.name !== "k")) return;
@@ -786,6 +891,7 @@ class GlowPilotCard extends GlowBase {
     const msg = { type: "glow_pilot/room", area_id: room.area_id };
     if (t.name === "b") msg.brightness_pct = Number(t.value);
     else msg.kelvin = Number(t.value);
+    this._ghostLights(room, { pct: msg.brightness_pct, kelvin: msg.kelvin });
     this._call(msg);
   }
 
@@ -822,7 +928,7 @@ const OVERVIEW_CSS = `${BASE_CSS}
     border-color: rgba(var(--gl), .16);
   }
   .row .ri { flex: none; display: grid; place-items: center; width: 30px; color: var(--gp-faint); --mdc-icon-size: 30px; transition: color .4s; }
-  .row.lit .ri { color: rgb(var(--gl)); filter: drop-shadow(0 0 6px rgba(var(--g), .45)); }
+  .row.lit .ri { color: rgb(var(--gl)); }
   .row .nm { flex: 1.35 1 0; min-width: 0; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .sep { flex: none; width: 1px; height: 24px; background: rgba(255, 235, 220, .22); }
   .row .md { flex: 1 1 0; min-width: 0; font-size: 15px; color: var(--gp-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -849,7 +955,10 @@ class GlowPilotOverviewCard extends GlowBase {
         const btn = ev.composedPath().find((n) => n instanceof Element && n.dataset?.area);
         if (!btn || !this._rooms) return;
         const room = this._rooms.find((r) => r.area_id === btn.dataset.area);
-        if (room) this._call({ type: "glow_pilot/room", area_id: room.area_id, on: !(live(this._hass, room).on > 0) });
+        if (!room) return;
+        const on = !(live(this._view, room).on > 0);
+        this._ghostLights(room, { on });
+        this._call({ type: "glow_pilot/room", area_id: room.area_id, on });
       });
     }
     this._sig = null;
@@ -865,10 +974,11 @@ class GlowPilotOverviewCard extends GlowBase {
     const t = tr(this._hass);
     if (!this._rooms || !this._rooms.length) {
       const msg = !this._rooms ? t.loading : t.notLoaded;
-      this.shadowRoot.innerHTML = `<style>${OVERVIEW_CSS}</style><ha-card><div class="msg">${esc(msg)}</div></ha-card>`;
+      patch(this.shadowRoot, `<style>${OVERVIEW_CSS}</style><ha-card><div class="msg">${esc(msg)}</div></ha-card>`);
       return;
     }
-    const rows = this._rooms.map((r) => [r, live(this._hass, r)]);
+    const view = this._view;
+    const rows = this._rooms.map((r) => [r, live(view, r)]);
     const sig = JSON.stringify([rows.map(([, s]) => s.sig), this._error, this._cfg]);
     if (!force && sig === this._sig) return;
     this._sig = sig;
@@ -885,11 +995,11 @@ class GlowPilotOverviewCard extends GlowBase {
         <button class="switch ${s.on ? "on" : ""}" data-area="${esc(r.area_id)}" role="switch" aria-checked="${s.on ? "true" : "false"}" aria-label="${esc(r.name)}"></button>
       </div>`;
     }).join("");
-    this.shadowRoot.innerHTML = `<style>${OVERVIEW_CSS}</style><ha-card><div class="wrap">
+    patch(this.shadowRoot, `<style>${OVERVIEW_CSS}</style><ha-card><div class="wrap">
       ${this._cfg.title ? `<div class="top"><span class="t">${esc(this._cfg.title)}</span><span class="c">${esc(t.roomsOn(lit, rows.length))}</span></div>` : ""}
       ${body}
       ${this._error ? `<div class="err" style="padding:8px">${esc(this._error)}</div>` : ""}
-    </div></ha-card>`;
+    </div></ha-card>`);
   }
 }
 

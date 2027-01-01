@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 
 from .circadian import capabilities
@@ -65,6 +65,19 @@ def _looks_like_lamp(name: str) -> bool:
     return bool(_LAMP_WORDS.search(n)) and not _NOT_LAMP.search(n)
 
 
+def group_members(hass: HomeAssistant, entry: er.RegistryEntry, state: State | None) -> list[str]:
+    """The lights in a light group. Home Assistant leaves the members out while none of them answers (the wall switch
+    off when it started), so a group made in its settings is read there - else it looked like a lamp of its own."""
+    if state and state.attributes.get("entity_id"):
+        return list(state.attributes["entity_id"])
+    if entry.platform != "group" or not entry.config_entry_id:
+        return []
+    conf = hass.config_entries.async_get_entry(entry.config_entry_id)
+    reg = er.async_get(hass)
+    found = (er.async_resolve_entity_id(reg, str(x)) for x in (conf.options.get("entities") or [])) if conf else ()
+    return [x for x in found if x]
+
+
 def discover(hass: HomeAssistant) -> Discovery:
     areas_reg, devices, entities = ar.async_get(hass), dr.async_get(hass), er.async_get(hass)
     areas: dict[str, Area] = {}
@@ -99,8 +112,8 @@ def discover(hass: HomeAssistant) -> Discovery:
         area_id = entity_area(entry, devices)
         if area_id:
             area_of[entry.entity_id] = area_id  # groups too, so the importer can place them
-        if domain == Platform.LIGHT and state and state.attributes.get("entity_id"):
-            groups[entry.entity_id] = list(state.attributes["entity_id"])
+        if domain == Platform.LIGHT and (members := group_members(hass, entry, state)):
+            groups[entry.entity_id] = members
             continue  # a light group: we drive its members, one command path per bulb
         if domain == Platform.LIGHT and not area_id:
             unassigned.append(entry.entity_id)

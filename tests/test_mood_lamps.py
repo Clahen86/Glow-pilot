@@ -1,4 +1,4 @@
-"""0.10.0: a mood only for the lamps picked (only the ceiling in Film), and a lamp running an effect (Twinkly) keeps
+"""A mood for the whole room or only the lamp picked now, and a lamp running an effect (Twinkly) keeps
 it - a mood or the light of the day only sets how bright it is. A lamp that is away (a tree packed up) is skipped."""
 
 from pytest_homeassistant_custom_component.common import async_mock_service
@@ -28,22 +28,26 @@ def test_effect_on():
     assert not effect_on({**TWINKLY, "effect": "off"}) and not effect_on({"effect": "x"}) and not effect_on(DIM)
 
 
-async def test_only_the_picked_lamps(hass, tmp_path, freezer):
+async def test_a_mood_is_the_whole_room_and_a_picked_lamp_only_now(hass, tmp_path, freezer):
+    """A mood on one lamp used to change the mood for ever: the next tap on Cosy left the rest of the room out."""
     freezer.move_to("2026-12-13 19:00:00+00:00")
     e = await _engine(hass, tmp_path)
     living = _area(e, "Living room")
     on = async_mock_service(hass, "light", "turn_on")
     async_mock_service(hass, "light", "turn_off")
-    await e.async_set_mood_lamps(living, "Hygge", ["light.ceiling"])  # by its name too
-    assert e.mood_lights[living] == {"cosy": ["light.ceiling"]}
-    e.apply_mood(living, "cosy")
+    e.apply_mood(living, "dinner")
+    await hass.async_block_till_done()
+    on.clear()
+    e.apply_mood(living, "cosy", lights=["light.ceiling"])
     await hass.async_block_till_done()
     assert {c.data["entity_id"][0] for c in on} == {"light.ceiling"}
-    # every lamp picked: back to all of them
-    await e.async_set_mood_lamps(living, "cosy", ["light.ceiling", "light.sofa", "light.tree"])
-    assert living not in e.mood_lights
+    assert e.active_mood[living] == "dinner" and e.lamp_mood == {"light.ceiling": "cosy"}
+    on.clear()
+    e.apply_mood(living, "cosy")
+    await hass.async_block_till_done()
+    assert {c.data["entity_id"][0] for c in on} == {"light.ceiling", "light.sofa", "light.tree"}
+    assert e.active_mood[living] == "cosy" and not e.lamp_mood
     room = next(r for r in __import__("custom_components.glow_pilot.websocket", fromlist=["rooms"]).rooms(hass, e, living))
-    assert room["mood_lights"] == {}
     tree = next(x for x in room["lights"] if x["entity_id"] == "light.tree")
     assert tree["effects"] == ["0 Cotton Candy", "1 Molten Rainbow"] and tree["away"] is False
 

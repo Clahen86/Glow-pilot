@@ -28,7 +28,11 @@ Every room starts in shadow mode: Glow Pilot decides and shows what it would do,
 
 There are seven moods: **Cosy**, **Film**, **Dinner**, **Christmas**, **Bright**, **Night** and **Automatic**. Each room offers the ones that fit it: a hallway or a bathroom gets Automatic, Bright and Night, Film shows up only in a room with a TV (and follows by itself when a TV is added or taken away), and Christmas only in December. Show or hide any mood per room in the panel. Automatic lets the light outside decide: the room's light sensor, else the sun and the clouds set the brightness and colour, it keeps following gently while it's chosen, and at night it turns into the night light. Each light gets what it can show: a plug just switches on, a dimmable bulb gets the brightness, a white-tunable bulb also the colour temperature (within its own range) and a colour bulb the mood's colours – Film puts dim blue and purple accents on colour lights and a warm low light everywhere else, Christmas alternates red, green and warm across the colour lights.
 
-Like how a room looks? Save it as your own mood (on the card, or with `glow_pilot.save_mood`) and bring it back any time.
+A mood is for all the lamps in the room with one tap. Tap a lamp first to give just that one a mood, brightness or colour; after a minute the card is back to all of them.
+
+**Automatic** follows the time of day and, with a light sensor, the daylight: Glow Pilot learns what the lamps themselves add on each room's sensor and takes it off. A lamp you change by hand rests for 30 minutes while the others carry on.
+
+Like how a room looks? Save it as your own mood or into one of the built-in ones (on the card, or with `glow_pilot.save_mood`) and bring it back any time.
 
 While a room is in a mood, Glow Pilot leaves it as it is: motion keeps the lights on but doesn't change them, and the colour temperature doesn't follow the clock. The lights still go off when the room has been empty for a while – except Film and Cosy while the TV in the room is playing. Change a light yourself and the mood ends.
 

@@ -39,7 +39,7 @@ def rooms(hass: HomeAssistant, engine: Engine, area_id: str | None = None) -> li
 
 @callback
 def async_setup(hass: HomeAssistant) -> None:
-    for cmd in (ws_rooms, ws_set_mood, ws_save_mood, ws_delete_mood, ws_room, ws_panel, ws_switch_over, ws_mood_lamps,
+    for cmd in (ws_rooms, ws_set_mood, ws_save_mood, ws_delete_mood, ws_room, ws_panel, ws_switch_over,
                 ws_takeover):
         websocket_api.async_register_command(hass, cmd)
 
@@ -67,10 +67,11 @@ def ws_rooms(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/set_mood", vol.Required("area_id"): str, vol.Required("mood"): str})
+    {vol.Required("type"): f"{DOMAIN}/set_mood", vol.Required("area_id"): str, vol.Required("mood"): str,
+     vol.Optional("lights"): [str]})
 @callback
 def ws_set_mood(hass, connection, msg) -> None:
-    _run(hass, connection, msg, lambda e: e.apply_mood(msg["area_id"], msg["mood"]))
+    _run(hass, connection, msg, lambda e: e.apply_mood(msg["area_id"], msg["mood"], lights=msg.get("lights")))
 
 
 @websocket_api.websocket_command(
@@ -107,11 +108,13 @@ async def ws_delete_mood(hass, connection, msg) -> None:
     vol.Required("type"): f"{DOMAIN}/room", vol.Required("area_id"): str, vol.Optional("on"): bool,
     vol.Optional("brightness_pct"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
     vol.Optional("kelvin"): vol.All(vol.Coerce(int), vol.Range(min=1000, max=10000)),
+    vol.Optional("lights"): [str],
 })
 @callback
 def ws_room(hass, connection, msg) -> None:
     _run(hass, connection, msg, lambda e: e.set_room(
-        msg["area_id"], on=msg.get("on"), brightness_pct=msg.get("brightness_pct"), kelvin=msg.get("kelvin")))
+        msg["area_id"], on=msg.get("on"), brightness_pct=msg.get("brightness_pct"), kelvin=msg.get("kelvin"),
+        lights=msg.get("lights")))
 
 
 # ---------- the sidebar panel (admins only) ----------
@@ -141,23 +144,6 @@ async def ws_switch_over(hass, connection, msg) -> None:
         return
     connection.send_result(msg["id"], {"turned_off": turned_off,
                                        "panel": panel.payload(hass, engine, _entity_ids(hass, engine))})
-
-
-@websocket_api.websocket_command({
-    vol.Required("type"): f"{DOMAIN}/mood_lamps", vol.Required("area_id"): str, vol.Required("mood"): str,
-    vol.Optional("lights"): vol.Any(None, [str])})
-@websocket_api.async_response
-async def ws_mood_lamps(hass, connection, msg) -> None:
-    """The lamps a mood sets in a room (none or all: every lamp)."""
-    if not (engine := _engine(hass)):
-        connection.send_error(msg["id"], "not_loaded", "Glow Pilot is not loaded")
-        return
-    try:
-        await engine.async_set_mood_lamps(msg["area_id"], msg["mood"], msg.get("lights"))
-    except HomeAssistantError as err:
-        connection.send_error(msg["id"], "invalid", str(err))
-        return
-    connection.send_result(msg["id"], {"room": rooms(hass, engine, msg["area_id"])[0]})
 
 
 # ---------- taking over: back to shadow, deleting the old automations later, suggestions ----------

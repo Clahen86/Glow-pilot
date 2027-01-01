@@ -6,6 +6,16 @@ Like it? A coffee helps me keep making it – thank you! ☕
 
 Newest first. Each version lists what changed since the one before.
 
+## 0.14.0 – 2027-01-01
+- Moods are simpler: one tap sets every lamp in the room. Tap a lamp first to change only that one; the card goes back to all lamps after a minute. The lamps you had picked per mood are no longer used
+- Save how the room looks into a built-in mood (like Cosy), and get the original back whenever you want
+- Automatic now really follows the daylight, in rooms Glow Pilot only watches too. It takes off the light your lamps add themselves, as learned for each room's own sensor and for the lamps that are lit
+- Change one lamp by hand and only that one rests for 30 minutes; Automatic carries on with the others
+- A mood no longer ends by itself because a bulb answers late
+- The card answers a tap at once and no longer stutters while the lights fade
+- Lamps without power are shown grey and last as "no connection" instead of vanishing, and no longer stop Glow Pilot from learning from the others
+- Light groups made in Home Assistant are kept as one lamp while their bulbs are offline
+
 ## 0.13.0 – 2026-12-30
 - Buttons set up with a blueprint (like IKEA RODRET and BILRESA) are read again on Home Assistant 2026.12 – each button controls exactly the lamp it does today
 - A switch your motion automation turns on with the lights (like an LED strip plug) is taken over as a lamp, on and off

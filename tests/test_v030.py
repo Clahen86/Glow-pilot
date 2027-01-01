@@ -155,7 +155,7 @@ async def test_own_mood_save_apply_delete_persists(hass, gp, hass_storage):
     st = hass.states.get(SELECT)
     assert st.attributes["options"][-1] == "Lørdag" and st.state == "Lørdag"
     with pytest.raises(ServiceValidationError):
-        await hass.services.async_call(DOMAIN, "save_mood", {"area_id": "living_room", "name": "film"}, blocking=True)
+        await hass.services.async_call(DOMAIN, "save_mood", {"area_id": "living_room", "name": "Automatisk"}, blocking=True)
 
     # Survives a reload, and plays back as saved.
     assert await hass.config_entries.async_reload(entry.entry_id)

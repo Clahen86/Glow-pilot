@@ -564,7 +564,13 @@ class Signals:
         data: dict[str, Any] | None = None
         mood = self.e.active_mood.get(area_id)
         if mood in moods.BUILTIN:
-            data = moods.builtin_payloads(moods.BUILTIN[mood], attrs).get(lamp)
+            look = self.e.mood_looks.get(area_id, {}).get(mood, {})
+            if mood == moods.AUTO:
+                data = circadian.payload(self.e.auto_target(area), attrs.get(lamp, {}))
+            elif look.get(lamp):
+                data = moods.own_payloads({lamp: look[lamp]}, attrs).get(lamp)
+            else:
+                data = moods.builtin_payloads(moods.BUILTIN[mood], attrs).get(lamp)
         elif mood and (own := self.e.own_moods.get(area_id, {}).get(mood)):
             data = own.get(lamp) and moods.own_payloads({lamp: own[lamp]}, attrs).get(lamp)
         if data is None:
